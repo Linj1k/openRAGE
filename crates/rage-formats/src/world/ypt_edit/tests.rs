@@ -1,3 +1,4 @@
+use super::copy::fix_mod;
 use super::keys::*;
 use super::*;
 
@@ -152,4 +153,12 @@ fn the_baked_curve_fills_missing_values_as_the_key_list_does() {
     let (baked, given) = edit.baked_keys(&new);
     assert_eq!(given, 4);
     assert_eq!(sample(&baked, 1.0), new[1].value.to_vec());
+}
+
+#[test]
+fn a_copy_keeps_the_alignment_of_the_original() {
+    // original at 0x1008 (8 mod 16), copies start at 0x2000: position 8 keeps 8 mod 16
+    assert_eq!(fix_mod(0, 0x1008, 0x2000), 8);
+    assert_eq!(fix_mod(8, 0x1008, 0x2000), 8);
+    assert_eq!(fix_mod(9, 0x1008, 0x2000), 24);
 }
