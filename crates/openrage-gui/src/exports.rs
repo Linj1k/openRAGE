@@ -14,13 +14,14 @@ pub(crate) enum Export {
     Dds,
     /// A model as glTF (`.glb`).
     Gltf,
-    /// A model or collision as Wavefront OBJ (`.obj`), which "Replace model from file" reads back.
+    /// A model or collision as Wavefront OBJ (`.obj`), which "Replace model from file" reads back; of GTA VI
+    /// one whose changed shape can be imported again.
     Obj,
     /// OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`, `.otd`).
     OpenFormats,
     /// Binary metadata as XML.
     Xml,
-    /// A text table as text (`.oxt`, `.txt`).
+    /// A file with a text form as text: text tables (`.oxt`, `.txt`), and GTA IV's placements, animations, …
     Text,
     /// A Scaleform movie as `.swf`.
     Swf,
@@ -55,10 +56,11 @@ impl Export {
             Self::Png => Some("png"),
             Self::Dds => Some("dds"),
             Self::Gltf => Some("glb"),
+            Self::Obj => Some("obj"),
             Self::Xml => Some("xml"),
             Self::Wav => Some("wav"),
             Self::OpenFormats => Some("openformats"),
-            Self::Obj | Self::Text | Self::Swf => None,
+            Self::Text | Self::Swf => None,
         }
     }
 }
@@ -100,10 +102,14 @@ impl Export {
         match self {
             Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
-            Self::Obj => item.kind == ItemKind::Resource && openrage_app::obj::export::can_export(&item.name),
+            Self::Obj => {
+                let resource = item.kind == ItemKind::Resource;
+                openrage_app::gta6::geometry::is_model(&item.name)
+                    || (resource && openrage_app::obj::export::can_export(&item.name))
+            }
             Self::OpenFormats => has_openformats(listing, item),
             Self::Xml => is_meta_file(item),
-            Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+            Self::Text => text_file(&item.name).is_some(),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
             Self::Wav => Kind::of(&item.name) == Some(Kind::Audio),
         }

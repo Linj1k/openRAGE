@@ -6,8 +6,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
+pub use rage_formats::meta::edit::{Change, Checked};
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
@@ -146,6 +147,65 @@ pub fn from_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Xml> {
     }
 }
 
+/// Whether the values of a GTA VI metadata file can be changed through its
+/// XML: meta resources, `PSIN` with an `LSCH` schema, and RBF. The few files
+/// in GTA V's PSO layout and XML text are not.
+pub fn can_edit(rpf: &rage_rpf::Rpf9, i: usize) -> Result<bool> {
+    let entries = rpf.entries()?;
+    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
+    if rpf.resource_parts(entry).is_some() {
+        return Ok(rage_formats::meta::is_gta6(&rpf.read_start(entry, 0x20)?));
+    }
+    let data = rpf.read(entry)?;
+    Ok(rage_formats::psin::is_psin(&data) || rage_formats::rbf::is_rbf(&data))
+}
+
+/// A GTA VI metadata file as Extract saves it (see [`crate::rpf9::file`]) with
+/// the values of an edited XML of it, and what was changed. What can be changed
+/// says [`rage_formats::meta::edit_xml`].
+pub fn edit_gta6(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
+    if let Some((content, trailer)) = rage_rpf::rpf9::loose::split(data) {
+        let (res, changes) = rage_formats::meta::edit_xml(gta6_meta(content, &trailer)?, xml)?;
+        let trailer = trailer.with_system_len(res.system.len()).context("the file got too large")?;
+        return Ok(([&res.system, &res.graphics, &trailer.encode()[..]].concat(), changes));
+    }
+    if rage_formats::psin::is_psin(data) {
+        return Ok(rage_formats::psin::edit_xml(data, xml)?);
+    }
+    if rage_formats::rbf::is_rbf(data) {
+        return Ok(rage_formats::rbf::edit_xml(data, xml)?);
+    }
+    bail!("only meta resources, PSIN and RBF files can be changed through their XML")
+}
+
+/// Checks that every value of a GTA VI metadata file would be written the way it is stored.
+pub fn check_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Checked> {
+    let entries = rpf.entries()?;
+    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
+    if rpf.resource_parts(entry).is_some() {
+        let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+        return Ok(rage_formats::meta::check_values(gta6_resource(system, graphics)?)?);
+    }
+    let data = rpf.read(entry)?;
+    if rage_formats::psin::is_psin(&data) {
+        return Ok(rage_formats::psin::check_values(&data)?);
+    }
+    Ok(rage_formats::rbf::check_values(&data)?)
+}
+
+fn gta6_meta(content: &[u8], trailer: &rage_rpf::rpf9::loose::Trailer) -> Result<Resource> {
+    let split = content.split_at_checked(trailer.parts().0 as usize);
+    let (system, graphics) = split.context("the file is cut off")?;
+    gta6_resource(system.to_vec(), graphics.to_vec())
+}
+
+fn gta6_resource(system: Vec<u8>, graphics: Vec<u8>) -> Result<Resource> {
+    if !rage_formats::meta::is_gta6(&system) {
+        bail!("not a meta file");
+    }
+    Ok(Resource { version: rage_formats::meta::VERSION_RDR2, system, graphics })
+}
+
 /// A GTA VI meta file as XML without the items of the arrays with these names,
 /// and the bytes of those items (see [`rage_formats::meta::Meta::to_xml_folding`]).
 pub fn folded_from_rpf9(rpf: &rage_rpf::Rpf9, i: usize, names: &[&str]) -> Result<(String, Vec<Vec<u8>>)> {
@@ -158,33 +218,130 @@ pub fn folded_from_rpf9(rpf: &rage_rpf::Rpf9, i: usize, names: &[&str]) -> Resul
     Ok((text, folded))
 }
 
-/// Writes a GTA V metadata file anew with the data of `xml`: the file's own
-/// XML ([`from_bytes`]) with changes. `original` gives the encoding and the
-/// structures; what cannot be written back without loss is refused.
-pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+/// Whether [`with_xml`] can write files of this kind of GTA V anew. Whether it can
+/// write this very file without loss is only known when it is written.
+pub fn is_writable(original: &[u8]) -> bool {
     if original.starts_with(b"RSC7") {
-        return Ok(rage_formats::meta::from_xml(&Resource::from_rsc7(original)?, xml)?);
+        return true;
     }
     if rage_formats::psin::is_psin(original) || rage_formats::rbf::is_rbf(original) {
-        bail!("files of this encoding can be read but not written yet");
+        return false;
     }
-    if rage_formats::pso::is_pso(original) {
-        return pso_with_xml(original, xml);
-    }
-    if is_xml_text(original) {
+    rage_formats::pso::is_pso(original) || is_xml_text(original)
+}
+
+/// Writes a GTA V metadata file anew with the data of `xml`: the file's own
+/// XML ([`from_bytes`]) with changes. `original` gives the encoding and the
+/// structures; what cannot be written back without loss is refused. Reading the
+/// result says what `xml` says, or it is an error.
+pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    let written = if original.starts_with(b"RSC7") {
+        refuse_marked(xml)?;
+        meta_with_xml(original, xml)?
+    } else if rage_formats::psin::is_psin(original) || rage_formats::rbf::is_rbf(original) {
+        bail!("files of this encoding can be read but not written yet")
+    } else if rage_formats::pso::is_pso(original) {
+        refuse_marked(xml)?;
+        pso_with_xml(original, xml)?
+    } else if is_xml_text(original) {
         roxmltree::Document::parse(xml)?;
         return Ok(xml.as_bytes().to_vec());
+    } else {
+        bail!("unknown metadata encoding")
+    };
+    check_written(&written, xml)?;
+    Ok(written)
+}
+
+/// Refuses XML that says itself that something is missing (`<error>`): the export
+/// left out what could not be read or was too long, and fields left out become zero.
+fn refuse_marked(xml: &str) -> Result<()> {
+    let options = roxmltree::ParsingOptions { nodes_limit: u32::MAX, ..Default::default() };
+    let doc = roxmltree::Document::parse_with_options(xml, options)?;
+    if let Some(mark) = doc.descendants().find(|n| n.has_tag_name("error")) {
+        bail!(
+            "the XML has parts that could not be exported ({}), so importing it would lose them",
+            mark.text().or_else(|| mark.attribute("value")).unwrap_or("marked <error>")
+        );
     }
-    bail!("unknown metadata encoding")
+    Ok(())
+}
+
+/// Reads a written file again: all of it must be readable and say what `xml` says.
+fn check_written(written: &[u8], xml: &str) -> Result<()> {
+    let (back, errors) = if written.starts_with(b"RSC7") {
+        rage_formats::meta::parse(&Resource::from_rsc7(written)?)?.to_xml_with_limit(MAX_XML)
+    } else {
+        rage_formats::pso::parse(written)?.to_xml_with_limit(MAX_XML)
+    };
+    if let Some(problem) = errors.first() {
+        bail!("the written file does not read back ({problem})");
+    }
+    crate::rdr2::same_xml::says_all(xml, &back)
+        .map_err(|e| anyhow::anyhow!("the written file differs from the XML: {e}"))
+}
+
+/// Longest XML made to compare files (the game's largest files are far below).
+const MAX_XML: usize = 1 << 30;
+
+/// A `Meta` resource written anew with the data of `xml`, if all of it can be read.
+fn meta_with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    let res = Resource::from_rsc7(original)?;
+    if res.version == rage_formats::meta::VERSION
+        && let Some(p) = rage_formats::meta::parse(&res)?.to_xml_with_limit(MAX_XML).1.first()
+    {
+        bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
+    }
+    Ok(rage_formats::meta::from_xml(&res, xml)?)
 }
 
 /// A PSO file written anew with the data of `xml`, if all of it can be read.
 fn pso_with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
     let file = rage_formats::pso::parse(original)?;
-    if let Some(p) = file.to_xml_with_limit(1 << 30).1.first() {
+    if let Some(p) = file.to_xml_with_limit(MAX_XML).1.first() {
         bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
     }
     Ok(file.from_xml(xml)?)
+}
+
+/// A metadata file of GTA V or Red Dead Redemption 2 as it was read, to put edited XML back into.
+#[derive(Debug, Clone)]
+pub struct Original {
+    pub data: Vec<u8>,
+    /// From Red Dead Redemption 2, whose files are laid out differently.
+    pub rdr2: bool,
+}
+
+impl Original {
+    /// Whether files of this kind can be written at all.
+    pub fn is_writable(&self) -> bool {
+        if !self.rdr2 {
+            return is_writable(&self.data);
+        }
+        let res = rage_rpf::rpf8::parse_resource_file(&self.data);
+        res.is_some_and(|r| rage_formats::meta::is_meta(r.version))
+            || rage_formats::pso::is_pso(&self.data)
+            || is_xml_text(&self.data)
+    }
+
+    /// The file with the content `xml` says instead of its own, checked by reading it again.
+    pub fn with_xml(&self, xml: &str) -> Result<Vec<u8>> {
+        // The encoding of the text does not depend on the game.
+        if !self.rdr2 || is_xml_text(&self.data) {
+            return with_xml(&self.data, xml);
+        }
+        refuse_marked(xml)?;
+        crate::rdr2::metadata::from_xml(&self.data, xml)
+    }
+
+    /// Like [`Self::with_xml`]; `None` if `xml` changes nothing. The files themselves may
+    /// differ then (the game's tools lay some out in another way): what counts is what they say.
+    pub fn edited(&self, xml: &str) -> Result<Option<Vec<u8>>> {
+        let new = self.with_xml(xml)?;
+        let text = |data: &[u8]| from_bytes_for(data, self.rdr2).map(|x| x.text);
+        let same = new == self.data || text(&new)? == text(&self.data)?;
+        Ok((!same).then_some(new))
+    }
 }
 
 /// Reads a metadata file (mods included) and converts it to XML.
@@ -232,6 +389,22 @@ mod tests {
             root,
         };
         rage_formats::ytd_write::rebuild(&dict).unwrap()
+    }
+
+    #[test]
+    fn xml_that_lacks_parts_is_not_imported() {
+        let file = crate::rdr2::metadata::tests::file(1.5);
+        let whole = from_bytes_rdr2(&file).unwrap().text;
+        let original = Original { data: file, rdr2: true };
+        assert!(original.is_writable());
+        assert!(original.edited(&whole).unwrap().is_none(), "nothing changed");
+        let changed = original.edited(&whole.replace("1.5", "3")).unwrap().unwrap();
+        assert_eq!(from_bytes_rdr2(&changed).unwrap().text, whole.replace("1.5", "3"));
+        let cut = whole.replacen("</", "<error>output truncated</error></", 1);
+        let error = original.edited(&cut).unwrap_err().to_string();
+        assert!(error.contains("output truncated"), "{error}");
+        let damaged = Original { data: vec![1, 2], rdr2: false };
+        assert!(!damaged.is_writable() && damaged.edited("<a/>").is_err());
     }
 
     #[test]

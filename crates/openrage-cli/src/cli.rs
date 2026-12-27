@@ -145,6 +145,8 @@ pub(crate) enum Command {
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
+        /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
+        /// every value of the metadata files would be written the way it is stored.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -152,6 +154,10 @@ pub(crate) enum Command {
         /// as it should, undo the edit and check that the copy is the original again.
         #[arg(long)]
         rebuild: bool,
+        /// GTA VI, with --rebuild or --meta: only check this many files, spread evenly over the
+        /// archives below the path.
+        #[arg(long, value_name = "FILES")]
+        sample: Option<usize>,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
         /// OpenIV openFormats text and read it back, checking that nothing changes; models are
         /// also imported back onto themselves (meshes written anew) and must hold the same
@@ -177,6 +183,8 @@ pub(crate) enum Command {
     /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
     /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
     /// can be used; fields left out of the XML become zero.
+    /// GTA VI (#mt, #map, #typ, #ldbmt, psin, rbf0, …): takes the values of the edited XML, and in
+    /// files whose layout allows it longer texts, added and removed entries of lists.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,
@@ -225,6 +233,15 @@ pub(crate) enum Command {
         /// as in a resource's `stream` folder).
         #[arg(long)]
         stored: bool,
+    },
+    /// Compare two files: their bytes, for GTA VI resources also their parts, flags and name, and
+    /// for metadata the lines of their XML. Each is a virtual path or a file on disk.
+    Compare {
+        a: String,
+        b: String,
+        /// Show at most this many differences of each kind.
+        #[arg(long, default_value_t = 20)]
+        max: usize,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
@@ -462,6 +479,9 @@ pub(crate) enum Command {
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
     ///
+    /// GTA VI (.#dr, .#ft, .#dd): moves the vertices and texture coordinates to those of an OBJ that
+    /// `openrage model PATH -o x.obj` wrote; their number and the triangles must be the same.
+    ///
     /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
     /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
@@ -528,13 +548,13 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         mods: bool,
     },
-    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and optionally export it as glTF (.glb)
-    /// or Wavefront OBJ (.obj), which `replace-model` reads again.
+    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd; GTA VI .#dr, .#ft, .#dd) and optionally export it
+    /// as glTF (.glb) or Wavefront OBJ (.obj), which `replace-model` reads again.
     Model {
         /// Virtual path of the model.
         path: String,
         /// Write the model as .glb (the first drawable of a .ydd) or, all of it with its detail levels and
-        /// pictures beside it, as .obj. Collisions too.
+        /// pictures beside it, as .obj. Collisions too. GTA VI: an .obj has the vertices to move.
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
         /// Render a preview image (PNG).
@@ -572,7 +592,7 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give GTA IV's sounds new audio from WAV files,
+    /// optionally export them as WAV, give the sounds of GTA IV and GTA V new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
         /// Virtual path of the .awc or .rel file, or GTA IV sound file.
@@ -580,9 +600,10 @@ pub(crate) enum Command {
         /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
-        /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
-        /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
-        /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
+        /// GTA IV and GTA V: give sounds the audio of this WAV file (repeatable). The sounds of a bank or
+        /// container are found by the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's
+        /// name). A streamed sound of GTA IV (radio, cutscenes) takes one file; the channels of a GTA V
+        /// stream are found by name too. GTA V's sounds need mono files.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
@@ -638,6 +659,8 @@ pub(crate) enum Command {
         /// Replace or add a texture from a picture (PNG, JPEG, TGA, BMP, WebP) or a DDS file: `name=file` (repeatable).
         /// A picture is resized (--size), given mip levels and compressed (--format); a DDS file is used as it is.
         /// The changed dictionary is written into the mods folder, like OpenIV, unless --save is given.
+        /// GTA VI: only a texture of the same size, format and mip levels; the path can also be a texture
+        /// pool (`x.ttpf`, the name is then the texture's number or key).
         #[arg(long = "set", value_name = "NAME=FILE")]
         sets: Vec<String>,
         /// Remove a texture (repeatable); also written into the mods folder.
@@ -696,8 +719,17 @@ pub(crate) enum Command {
         /// and the contents of entries up to 256 KiB).
         #[arg(long)]
         deep: bool,
+        /// GTA VI: write all changed files to this folder, or to this file if it ends with .zip.
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep"])]
+        export: Option<PathBuf>,
+        /// GTA VI: put the files of such a folder or .zip into the mods folder (one step to undo).
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep", "export"])]
+        install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
+    ///
+    /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
+    /// form (`x.#mt.xml`, `x.#dr.obj`, `x.swf`, a picture for a `.#td`) becomes the game's format again.
     Put {
         /// Local file.
         file: PathBuf,
@@ -755,6 +787,14 @@ pub(crate) enum Command {
         /// Restore without asking (the changes leave the history).
         #[arg(short, long)]
         yes: bool,
+    },
+    /// Write archives in the overlay folder (mods, update or lml/replace) anew without the space that
+    /// replaced and removed files left behind. The old archive is kept for `openrage undo`, so its disk
+    /// space is only free once the history no longer has it.
+    Defragment {
+        /// Archives (virtual paths), e.g. `update/update.rpf`.
+        #[arg(required = true)]
+        archives: Vec<String>,
     },
     /// Rewrite an archive with replaced/added/removed entries, OpenIV style (experimental).
     #[command(hide = true)]

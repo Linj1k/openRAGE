@@ -22,8 +22,15 @@ fn models_export_to_gltf_and_obj_and_gta_v_ones_to_openformats() {
     }
     assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj]);
     assert_eq!(exports("car.wbn", ItemKind::Resource), [Export::Gltf, Export::Obj]);
-    assert_eq!(exports("car.#dr", ItemKind::Resource), [Export::Gltf], "GTA VI has no importer");
     assert_eq!(exports("player_zero", ItemKind::Ped), [Export::Gltf]);
+}
+
+#[test]
+fn only_gta_vi_models_export_to_obj() {
+    for name in ["door.#dr", "peds.#dd", "Car.#FT"] {
+        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj], "{name}");
+    }
+    assert_eq!(Export::Obj.batch(), Some("obj"));
 }
 
 #[test]

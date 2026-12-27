@@ -11,6 +11,7 @@ pub(crate) fn cmd_repack(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     use openrage_app::repack::{Edit, repack_into};
+    openrage_app::gta6::install::refuse_archive(game_dir, archive)?;
     let rpf = match vfs::resolve(game_dir, archive, keys)? {
         Node::ArchiveDir(rpf, id) if id == Rpf7::ROOT => rpf,
         _ => bail!("{archive} is not an archive"),
@@ -31,12 +32,27 @@ pub(crate) fn cmd_repack(
     Ok(())
 }
 
+pub(crate) fn cmd_defragment(game_dir: &Path, archives: &[String], keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    for archive in archives {
+        let done = openrage_app::defragment::defragment(game_dir, keys.clone(), archive, None)?;
+        if done.saved() == 0 {
+            outln!("{}: nothing to save ({}).", done.rel, human(done.old_len));
+        } else {
+            outln!("{}: {} instead of {}.", done.rel, human(done.new_len), human(done.old_len));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn load_ytd(
     game_dir: &Path,
     path: &str,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<rage_formats::ytd::TextureDictionary> {
-    match vfs::resolve(game_dir, path, keys)? {
+    if openrage_app::gta6::pool::pool_of(path).is_some() {
+        return openrage_app::gta6::pool::page(game_dir, path);
+    }
+    match shown(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
         Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
@@ -172,8 +188,15 @@ pub(crate) fn cmd_edit_textures(
 ) -> Result<()> {
     use rage_formats::ytd_write::Edit;
     let import = pictures.import_options()?;
+    let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
+    if gta6 && save.is_none() {
+        eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    }
     let existing = if edits.sets.is_empty() {
         None
+    } else if openrage_app::gta6::pool::pool_of(path).is_some() {
+        let names: Vec<&str> = edits.sets.iter().filter_map(|s| Some(s.split_once('=')?.0)).collect();
+        Some(openrage_app::gta6::pool::dictionary(game_dir, path, &names)?)
     } else {
         load_ytd(game_dir, path, keys.clone())
             .inspect_err(|e| {
@@ -184,8 +207,12 @@ pub(crate) fn cmd_edit_textures(
     let mut list = Vec::new();
     for s in edits.sets {
         let (name, file) = s.split_once('=').context("--set expects name=file")?;
-        let texture =
-            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?;
+        let texture = if gta6 {
+            let old = existing.as_ref().and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
+            openrage_app::gta6::dictionary::texture_from_file(old, name, Path::new(file), &import)?
+        } else {
+            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?
+        };
         if !file.to_ascii_lowercase().ends_with(".dds") {
             outln!(
                 "{name}: {}×{} {} with {} mip levels ({})",
@@ -223,6 +250,8 @@ pub(crate) fn cmd_edit_textures(
     );
     if save.is_some() {
         outln!("Saved {} ({}); the game was not changed.", written.display(), human(result.file.len() as u64));
+    } else if !written.is_file() {
+        outln!("The changed copy is gone; the game's own texture is shown again. Undo with `openrage undo`.");
     } else {
         outln!("Written to {} ({:.1}s)", written.display(), started.elapsed().as_secs_f32());
     }
@@ -265,6 +294,9 @@ pub(crate) fn cmd_edit(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let started = Instant::now();
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    }
     let in_game = note_write_target(game_dir);
     // Loose files (not inside an archive) go into the overlay folder.
     if install::split(game_dir, path).is_none() {
@@ -284,7 +316,11 @@ pub(crate) fn cmd_edit(
         }
     }
     let applied = install::apply_at(game_dir, keys, path, op, description)?;
-    report(&applied, started);
+    if gta6 {
+        outln!("{description}: {}. Undo with `openrage undo`.", applied.path.display());
+    } else {
+        report(&applied, started);
+    }
     Ok(())
 }
 
@@ -309,6 +345,10 @@ pub(crate) fn cmd_replace_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     use openrage_app::obj::replace;
+    if openrage_app::gta6::geometry::is_model(vpath) {
+        let node = rage_mods::resolve(game_dir, vpath, keys)?.0;
+        return super::gta6::cmd_replace_vertices(game_dir, node, vpath, file, &o);
+    }
     let out_name = o.out.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
     let request = replace::Request {
         game_dir,
@@ -357,9 +397,9 @@ fn save_files(game_dir: &Path, done: &openrage_app::obj::replace::Replacement, v
 }
 
 pub(crate) fn cmd_put(game_dir: &Path, file: &Path, target: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let data = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     let name = file.file_name().context("file has no name")?.to_string_lossy();
     let target = if target.ends_with('/') { format!("{target}{name}") } else { target.to_owned() };
+    let (target, data) = openrage_app::gta6::convert::read(game_dir, &target, file)?;
     cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)
 }
 
@@ -517,16 +557,10 @@ pub(crate) fn cmd_import_text(
     out: Option<&Path>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use openrage_app::gta4::TextForm;
-    use openrage_app::texttable::{self, Kind};
-    let table = Kind::of(path);
-    let form = TextForm::of(path);
-    if table.is_none() && form.is_none() {
-        bail!(
-            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
-             animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)"
-        );
-    }
+    let kind = openrage_app::textfile::TextFile::of(path, true).context(
+        "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
+         animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)",
+    )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
@@ -534,18 +568,7 @@ pub(crate) fn cmd_import_text(
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };
-    let changed = match (table, form) {
-        (Some(kind), _) => {
-            let data = texttable::from_text(kind, &text).with_context(|| format!("reading {}", file.display()))?;
-            // The original may be laid out differently: what counts is what it says.
-            let same = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
-            (!same).then_some(data)
-        }
-        (None, Some(form)) => {
-            form.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?
-        }
-        (None, None) => None,
-    };
+    let changed = kind.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?;
     let Some(data) = changed else {
         outln!("No changes.");
         return Ok(());

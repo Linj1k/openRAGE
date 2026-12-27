@@ -835,6 +835,8 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
+    ui.on_mods_pack(move |action| with_ui(&w, |ui| mods_pack_ui::ask(ui, &action)));
+    let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
     let w = ui.as_weak();
     ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
@@ -989,6 +991,12 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         }
         "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import"
         | "replace-model" => row_view_action(ui, row, action),
+        "import-as" => row_import_as(ui, row),
+        "defragment" => {
+            if let Some(vpath) = row_vpath(row) {
+                defragment_ui::start(ui, vpath);
+            }
+        }
         "xml-view" => {
             if let Some(vpath) = row_vpath(row) {
                 open_xml_view(ui, vpath);
@@ -1087,12 +1095,25 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
     let Some(vpath) = row_vpath(row) else { return };
     match export {
         Export::Gltf => row_export_gltf(ui, row),
-        Export::Obj => replace_model_ui::export_obj(ui, vpath),
+        Export::Obj if !openrage_app::gta6::geometry::is_model(&vpath) => replace_model_ui::export_obj(ui, vpath),
         Export::OpenFormats => openformats_ui::export(ui, vpath),
         Export::Xml => export_xml(ui, vpath),
-        Export::Text => export_text_table(ui, vpath),
+        Export::Text => export_text(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+        Export::Png | Export::Dds | Export::Wav | Export::Obj => {
+            batch_ui::extract_as(ui, export.batch().unwrap_or_default())
+        }
+    }
+}
+
+/// "Import XML…" or "Import text…" on the file of `row`.
+fn row_import_as(ui: &AppWindow, row: usize) {
+    let how = with_app(|a| {
+        let listing = a.listing.as_ref()?;
+        import_as::of(listing, listing.items.get(*a.visible.get(row)?)?)
+    });
+    if let (Some(how), Some(vpath)) = (how, row_vpath(row)) {
+        import_as::import(ui, vpath, how);
     }
 }
 
