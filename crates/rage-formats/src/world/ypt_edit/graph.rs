@@ -13,6 +13,11 @@ impl Ypt {
         }
     }
 
+    /// Adds one pointer just written, instead of looking for all of them again.
+    pub(super) fn track_ptr(&mut self, at: usize, target: usize) {
+        self.ptrs.insert(at, target);
+    }
+
     pub(super) fn slots_in(&self, a: usize, b: usize) -> Vec<(usize, usize)> {
         self.ptrs.range(a..b).map(|(&s, &t)| (s, t)).collect()
     }

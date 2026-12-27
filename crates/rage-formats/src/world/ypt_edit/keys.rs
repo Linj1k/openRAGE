@@ -194,9 +194,9 @@ impl Ypt {
                 self.v.extend(data);
                 self.put_ptr(field + 8, pos);
                 self.put_u16s(field + 0x10, keys.len() as u16, keys.len() as u16);
+                self.track_ptr(field + 8, pos);
             }
         }
-        self.refresh();
         Ok(())
     }
 
@@ -254,19 +254,16 @@ impl Ypt {
         }
     }
 
-    pub(super) fn rule_lists(&self, kind: Kind, rule: usize) -> Result<Vec<KeyframeList>> {
-        let res = self.to_resource();
-        let model = ypt_model::parse(&res)?;
-        let all = match kind {
-            Kind::Emitters => model.emitters.into_iter().find(|e| e.ptr == BASE + rule as u64).map(|e| e.keyframes),
-            Kind::Particles => model
-                .particles
-                .into_iter()
-                .find(|p| p.ptr == BASE + rule as u64)
-                .map(|p| p.behaviours.into_iter().flat_map(|b| b.keyframes).collect()),
-            Kind::Effects => None,
-        };
-        all.ok_or_else(|| EditError("rule not found in the model".into()))
+    pub(super) fn rule_lists(&mut self, kind: Kind, rule: usize) -> Result<Vec<KeyframeList>> {
+        if kind == Kind::Effects {
+            return err("rule not found in the model");
+        }
+        // the segments are lent to the reader, not copied: a script runs this once a line
+        let (system, graphics) = (std::mem::take(&mut self.v), std::mem::take(&mut self.p));
+        let res = Resource { version: 81, system, graphics };
+        let lists = ypt_model::rule_keyframes(&res, kind == Kind::Particles, BASE + rule as u64);
+        (self.v, self.p) = (res.system, res.graphics);
+        Ok(lists?)
     }
 
     /// Applies a keyframe edit to a rule (emitter or particle): the key lists and, for colour and size, the baked
