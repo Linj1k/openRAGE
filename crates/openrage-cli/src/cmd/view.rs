@@ -9,6 +9,8 @@ pub(crate) use map::*;
 /// What `openrage model` writes besides the listing.
 pub(crate) struct ModelOutput<'a> {
     pub(crate) export: Option<&'a Path>,
+    /// Overwrite other files with an `.obj` export.
+    pub(crate) force: bool,
     pub(crate) render: Option<&'a Path>,
     pub(crate) yaw: f32,
     pub(crate) anim: Option<&'a str>,
@@ -21,12 +23,12 @@ pub(crate) fn cmd_model(
     output: ModelOutput,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let ModelOutput { export, render, yaw, anim } = output;
+    let ModelOutput { export, force, render, yaw, anim } = output;
     if let Some(out) = export.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj"))) {
         if openrage_app::gta6::geometry::is_model(path) {
-            return super::gta6::cmd_export_obj(game_dir, path, out);
+            return super::gta6::cmd_export_obj(game_dir, path, out, force);
         }
-        export_obj(game_dir, path, out, keys.clone())?;
+        export_obj(game_dir, path, (out, force), keys.clone())?;
         if render.is_none() {
             return Ok(());
         }
@@ -59,11 +61,11 @@ pub(crate) fn cmd_model(
 }
 
 /// Writes the model or collision as OBJ, with its materials, pictures and further detail levels beside it.
-fn export_obj(game_dir: &Path, path: &str, out: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+fn export_obj(game_dir: &Path, path: &str, (out, force): (&Path, bool), keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let name = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let done = openrage_app::obj::export::export(game_dir, keys, path, &name)?;
     let folder = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let main = done.save(folder)?;
+    let main = save_obj(&done, folder, force)?;
     outln!(
         "Wrote {} and {} files beside it: {} detail level(s), the closest with {} vertices, {} triangles",
         main.display(),
@@ -74,6 +76,14 @@ fn export_obj(game_dir: &Path, path: &str, out: &Path, keys: Option<Arc<GtaVKeys
     );
     done.notes.iter().for_each(|n| outln!("  note: {n}"));
     Ok(())
+}
+
+/// Writes an export into `folder`; over other files only with `force`.
+pub(crate) fn save_obj(made: &openrage_app::obj::export::Exported, folder: &Path, force: bool) -> Result<PathBuf> {
+    match force {
+        true => made.save(folder),
+        false => made.save_new(folder).context("use --force to overwrite, or another folder or name"),
+    }
 }
 
 fn print_model(model: &openrage_app::models::LoadedModel) {
@@ -946,4 +956,28 @@ fn gta6_with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
     }
     outln!("{} value(s) changed.", changes.len());
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_obj_export_overwrites_others_only_when_forced() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("openrage-cli-obj-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("wood.png"), "edited").unwrap();
+        let files = vec![("a.obj".to_owned(), b"new".to_vec()), ("wood.png".to_owned(), b"plain".to_vec())];
+        let made = openrage_app::obj::export::Exported { files, ..Default::default() };
+        let refused = format!("{:#}", save_obj(&made, &dir, false).unwrap_err());
+        assert!(refused.contains("--force") && refused.contains("wood.png"), "{refused}");
+        assert!(!dir.join("a.obj").exists(), "nothing is written");
+        assert_eq!(fs::read(dir.join("wood.png")).unwrap(), b"edited");
+        assert_eq!(save_obj(&made, &dir, true).unwrap(), dir.join("a.obj"));
+        assert_eq!(fs::read(dir.join("wood.png")).unwrap(), b"plain");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

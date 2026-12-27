@@ -96,6 +96,10 @@ fn an_export_beside_others_overwrites_nothing() {
     assert_eq!(model.save_beside(&dir).unwrap(), dir.join("a.obj"));
     assert_eq!(made("collision", "wood").save_beside(&dir).unwrap(), dir.join("a/a.obj"));
     std::fs::write(dir.join("wood.png"), "edited").unwrap();
+    // Where the place is fixed, all of them stay as they are.
+    let refused = made("new", "wood").save_new(&dir).unwrap_err().to_string();
+    assert!(refused.ends_with(": a.obj, wood.png"), "{refused}");
+    assert_eq!(made("collision", "wood").save_new(&dir.join("a")).unwrap(), dir.join("a/a.obj"));
     assert_eq!(model.save_beside(&dir).unwrap(), dir.join("a_2/a.obj"));
     assert_eq!(std::fs::read(dir.join("a.obj")).unwrap(), b"model");
     assert_eq!(std::fs::read(dir.join("wood.png")).unwrap(), b"edited");

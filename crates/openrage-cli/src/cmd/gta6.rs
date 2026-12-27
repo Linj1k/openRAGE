@@ -179,13 +179,18 @@ pub(crate) fn cmd_install_gta6_mods(game_dir: &Path, pack: &Path) -> Result<()> 
 }
 
 /// Writes the vertices and triangles of a model as an OBJ file that can be read back.
-pub(crate) fn cmd_export_obj(game_dir: &Path, vpath: &str, out: &Path) -> Result<()> {
+pub(crate) fn cmd_export_obj(game_dir: &Path, vpath: &str, out: &Path, force: bool) -> Result<()> {
     let Node::Rpf9File(rpf, i) = crate::cmd::shown(game_dir, vpath, None)? else {
         bail!("OBJ files are written for GTA VI models only; use a .glb file for others");
     };
     let obj = openrage_app::gta6::geometry::to_obj(&rpf, i).with_context(|| vpath.to_owned())?;
-    std::fs::write(out, &obj).with_context(|| format!("writing {}", out.display()))?;
-    outln!("Wrote {} ({})", out.display(), crate::human(obj.len() as u64));
+    let size = obj.len() as u64;
+    let name = out.file_name().with_context(|| format!("{} is no file name", out.display()))?;
+    let files = vec![(name.to_string_lossy().into_owned(), obj.into())];
+    let folder = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let made = openrage_app::obj::export::Exported { files, ..Default::default() };
+    let out = crate::cmd::save_obj(&made, folder, force)?;
+    outln!("Wrote {} ({})", out.display(), crate::human(size));
     Ok(())
 }
 
