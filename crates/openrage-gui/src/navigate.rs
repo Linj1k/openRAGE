@@ -454,7 +454,8 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
 
 /// A particle file (`.ypt`) of Red Dead Redemption 2, editable as text.
 pub(crate) fn is_particle_file(item: &Item) -> bool {
-    item.kind == ItemKind::Resource
+    // a resource inside an archive, a plain file when it lies loose in a folder
+    matches!(item.kind, ItemKind::Resource | ItemKind::File)
         && item.mark != Some(Mark::Removed)
         && item.name.to_ascii_lowercase().ends_with(".ypt")
         && GAME_LABEL.with(|l| l.borrow().as_str() == "RDR2")

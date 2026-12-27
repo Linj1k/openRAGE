@@ -110,6 +110,7 @@ fn wire_picks(win: &ParticleWindow, st: &Rc<RefCell<State>>) {
         let mut st = s.borrow_mut();
         st.effect = i.max(0) as usize;
         st.part = 0;
+        win.set_effect(st.effect as i32);
         fill_parts(&win, &st);
         fill_rows(&win, &mut st);
     });
