@@ -218,3 +218,14 @@ fn entries_are_matched_by_their_content() {
     check(&[1], &[], &[]);
     check(&[1, 1, 1], &[1, 1], &[Old(0), Old(1)]);
 }
+
+#[test]
+fn a_page_table_outside_the_file_is_an_error() {
+    let before = xml(&file(1));
+    let longer = before.replacen("abc", "a text of more than 15", 1);
+    for pointer in [0, Resource::ROOT + 0x10_0000, u64::MAX] {
+        let mut res = file(1);
+        put(&mut res.system, 8, &pointer.to_le_bytes());
+        assert!(edit_xml(res, &longer).is_err(), "{pointer:x}");
+    }
+}

@@ -496,7 +496,8 @@ impl Growing<'_> {
             // What is needed after loading reaches to the end now.
             data[KEPT_PAGES..KEPT_PAGES + 2].fill(0);
             let pages = self.file.res.u64(Resource::ROOT + 8).map_err(|e| e.to_string())?;
-            data[(pages - Resource::ROOT) as usize + 8] = 1;
+            let count = pages.checked_sub(Resource::ROOT).and_then(|at| usize::try_from(at).ok()?.checked_add(8));
+            *count.and_then(|at| data.get_mut(at)).ok_or("the page table is outside the file")? = 1;
         }
         let len = if data.len() > PAGE { data.len().next_multiple_of(PAGE) } else { data.len().next_multiple_of(16) };
         data.resize(len.max(system.len()), 0);

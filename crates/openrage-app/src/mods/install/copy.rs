@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rage_rpf::vfs;
 
-use super::{Op, apply_in, ensure_in_mods, mods_dir_or_create, mods_dir_path, put_loose_in, split};
+use super::{Op, apply_in, check_loose, ensure_in_mods, mods_dir_or_create, mods_dir_path, put_loose_in, split};
 use crate::journal::{Journal, refuse_bookkeeping};
 
 /// Which folder a loose copy goes into.
@@ -142,12 +142,19 @@ pub(crate) fn write_gta6(
     for (archive, ops) in &archives {
         crate::gta6::install::check(game_dir, archive, ops)?;
     }
-    for (archive, ops) in &archives {
-        apply_in(game_dir, None, archive, ops, description, &journal)?;
+    for (path, _) in &loose {
+        check_loose(game_dir, path)?;
     }
-    for (path, data) in &loose {
-        put_loose_in(game_dir, path, data, description, &journal)?;
-    }
+    let write = || -> Result<()> {
+        for (archive, ops) in &archives {
+            apply_in(game_dir, None, archive, ops, description, &journal)?;
+        }
+        for (path, data) in &loose {
+            put_loose_in(game_dir, path, data, description, &journal)?;
+        }
+        Ok(())
+    };
+    write().context("not every file could be written; Undo takes back those that were")?;
     Ok(count)
 }
 

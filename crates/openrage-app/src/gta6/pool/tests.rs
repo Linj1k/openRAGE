@@ -47,3 +47,24 @@ fn a_smaller_side_leaves_the_larger_levels_out() {
     assert_eq!(read(&file, "n".into(), None).unwrap().data, texture(3).data);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn several_textures_are_one_step_to_undo() {
+    let dir = std::env::temp_dir().join(format!("openrage-gta6-pool-step-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let plan = |first: &[u8], second: &[u8]| vec![(1, Some(first.to_vec())), (2, Some(second.to_vec()))];
+    let now = || {
+        [1, 2]
+            .map(|key| std::fs::read(dir.join(format!("mods/{FOLDER}/{}.dds", texture_name(key)))).unwrap_or_default())
+    };
+    write(&dir, "a.ttpf", plan(b"one", b"two")).unwrap();
+    // The same change again is a step of its own.
+    write(&dir, "a.ttpf", plan(b"three", b"four")).unwrap();
+    assert_eq!(now(), [b"three".to_vec(), b"four".to_vec()]);
+    crate::install::undo_last(&dir).unwrap();
+    assert_eq!(now(), [b"one".to_vec(), b"two".to_vec()]);
+    crate::install::undo_last(&dir).unwrap();
+    assert_eq!(now(), [Vec::<u8>::new(), Vec::new()]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

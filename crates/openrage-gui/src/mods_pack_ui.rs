@@ -58,7 +58,11 @@ pub(crate) fn install(ui: &AppWindow, path: PathBuf) {
                     let note = openrage_app::gta6::install::NOT_LOADED;
                     ui.set_status(format!("Put {files} file(s) into the mods folder — {note}").into());
                 }
-                Err(e) => show_error(&ui, format!("Nothing was installed: {e:#}")),
+                Err(e) => {
+                    // Some files may be there already if writing failed on the way.
+                    after_mods_change(&ui, &current);
+                    show_error(&ui, format!("The pack was not installed: {e:#}"));
+                }
             }
         });
     });

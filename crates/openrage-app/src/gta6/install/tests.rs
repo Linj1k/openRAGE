@@ -69,6 +69,7 @@ fn a_changed_file_is_shown_in_place_of_the_archives_and_undone() {
     // The archive's own spelling, whatever was asked for.
     assert_eq!(fs::read(game.0.join("mods/data.rpf").join(TEXT)).unwrap(), b"another");
     assert_eq!(game.read(TEXT).unwrap(), b"another");
+    assert_eq!(read_file(&game.0, &format!("data.rpf/{TEXT}")).unwrap(), b"another", "XML goes back into this one");
     game.apply(TEXT, Op::Set(b"a third".to_vec())).unwrap();
     game.apply(TEXT, Op::Remove).unwrap();
     assert_eq!(game.read(TEXT).unwrap(), b"the first text");

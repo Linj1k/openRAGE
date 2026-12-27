@@ -21,7 +21,8 @@ use rage_formats::ytd::TextureDictionary;
 use rage_formats::ytd_write::{Edit, EditResult};
 use rage_rpf::vfs;
 
-use crate::install::{put_loose_grouped, remove_loose_grouped};
+use crate::install::{mods_dir_path, put_loose_in, remove_loose_in};
+use crate::journal::Journal;
 
 /// The folder of the changed textures, in the mods folder.
 pub const FOLDER: &str = "pool_textures";
@@ -175,23 +176,31 @@ pub(crate) fn edit(game_dir: &Path, vpath: &str, edits: &[Edit]) -> Result<(Edit
     if !super::install::is_gta6(game_dir) {
         bail!("{vpath}: texture pools are GTA VI's");
     }
-    let plan = plan(game_dir, vpath, edits)?;
+    write(game_dir, vpath, plan(game_dir, vpath, edits)?)
+}
+
+/// Writes what was planned, as one step to undo.
+fn write(game_dir: &Path, vpath: &str, plan: Plan) -> Result<(EditResult, PathBuf)> {
     let mut result = EditResult { file: Vec::new(), in_place: true, replaced: 0, added: 0, removed: 0 };
     let mut path = PathBuf::new();
-    let group = (plan.len() > 1).then(|| format!("Changed {} textures of {vpath}", plan.len()));
+    let mut journal = Journal::new(&mods_dir_path(game_dir));
+    if plan.len() > 1 {
+        let name = journal.step_name(&format!("Changed {} textures of {vpath}", plan.len()));
+        journal = journal.one_step(&name);
+    }
     for (key, file) in plan {
-        let (name, group) = (texture_name(key), group.as_deref());
+        let name = texture_name(key);
         let rel = format!("{FOLDER}/{name}.dds");
         match file {
             Some(file) => {
-                path = put_loose_grouped(game_dir, &rel, &file, &format!("Replaced texture {name}"), group)?;
+                path = put_loose_in(game_dir, &rel, &file, &format!("Replaced texture {name}"), &journal)?;
                 if std::fs::read(&path).ok().as_ref() != Some(&file) {
                     bail!("{} does not hold what was written; undo the change", path.display());
                 }
                 (result.file, result.replaced) = (file, result.replaced + 1);
             }
             None => {
-                remove_loose_grouped(game_dir, &rel, &format!("Removed the changed texture {name}"), group)?;
+                remove_loose_in(game_dir, &rel, &format!("Removed the changed texture {name}"), &journal)?;
                 path = PathBuf::from(rel);
                 result.removed += 1;
             }

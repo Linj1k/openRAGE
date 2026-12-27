@@ -39,6 +39,16 @@ pub(crate) fn is_archive(game_dir: &Path, archive: &str) -> bool {
     vfs::find_case_insensitive(game_dir, archive).is_some_and(|p| Rpf9::file_is_rpf9(&p))
 }
 
+/// The file at `vpath` as Extract saves it, a resource with what says how to read it:
+/// the changed one if the mods folder has it.
+pub fn read_file(game_dir: &Path, vpath: &str) -> Result<Vec<u8>> {
+    match rage_mods::resolve(game_dir, vpath, None)?.0 {
+        vfs::Node::Rpf9File(rpf, i) => crate::rpf9::file(&rpf, i),
+        vfs::Node::PlainFile(path) => Ok(std::fs::read(path)?),
+        _ => bail!("{vpath} is not a file"),
+    }
+}
+
 /// Refuses to change or copy an archive of GTA VI as a whole.
 pub fn refuse_archive(game_dir: &Path, archive: &str) -> Result<()> {
     if is_archive(game_dir, archive) {

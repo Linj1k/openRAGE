@@ -79,3 +79,27 @@ fn a_pack_with_one_bad_file_installs_nothing() {
     assert!(install(&f.game(), &f.0.join("evil.zip")).is_err());
     assert!(!f.0.join("evil.txt").exists());
 }
+
+#[test]
+fn a_loose_file_that_is_refused_is_found_before_the_first_is_written() {
+    let f = Folders::new("pool");
+    f.write("pack/a.txt", b"good");
+    f.write("pack/pools/a.ttpf", b"a whole pool");
+    let error = install(&f.game(), &f.0.join("pack")).unwrap_err().to_string();
+    assert!(error.contains("texture pools are not copied"), "{error}");
+    assert!(!f.game().join("mods").exists());
+}
+
+#[test]
+fn a_pack_that_cannot_be_written_whole_says_so() {
+    let f = Folders::new("half");
+    f.write("pack/a.txt", b"good");
+    f.write("pack/b/c.txt", b"no room");
+    // A file where the pack needs a folder.
+    f.write("game/mods/b", b"in the way");
+    let error = format!("{:#}", install(&f.game(), &f.0.join("pack")).unwrap_err());
+    assert!(error.contains("Undo takes back those that were"), "{error}");
+    assert_eq!(f.read("game/mods/a.txt").unwrap(), b"good");
+    crate::install::undo_last(&f.game()).unwrap();
+    assert!(f.read("game/mods/a.txt").is_none());
+}

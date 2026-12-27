@@ -83,7 +83,7 @@ pub struct Applied {
 }
 
 /// The overlay folder, whether it is there yet or not.
-fn mods_dir_path(game_dir: &Path) -> PathBuf {
+pub(crate) fn mods_dir_path(game_dir: &Path) -> PathBuf {
     rage_mods::mods_dir(game_dir).unwrap_or_else(|| game_dir.join(rage_mods::overlay::folder_name(game_dir)))
 }
 
@@ -683,14 +683,30 @@ pub fn put_loose_grouped(
     put_loose_in(game_dir, vpath, data, description, &Journal::new(&mods_dir_path(game_dir)).grouped(group))
 }
 
-/// Like [`put_loose`], recording in `journal` (the overlay folder's).
-fn put_loose_in(game_dir: &Path, vpath: &str, data: &[u8], description: &str, journal: &Journal) -> Result<PathBuf> {
+/// Refuses paths [`put_loose`] would not write to; nothing is written.
+fn check_loose(game_dir: &Path, vpath: &str) -> Result<()> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{vpath}: for RDR2 only files inside the game's archives can be replaced (through lml/replace)");
     }
     if vpath.to_ascii_lowercase().ends_with(".ttpf") && crate::gta6::install::is_gta6(game_dir) {
         bail!("{vpath}: texture pools are not copied; replace single textures in them instead");
     }
+    let folder = rage_mods::overlay::folder_name(game_dir);
+    let rel = vpath.trim_start_matches('/');
+    let rel = rel.strip_prefix(&format!("{folder}/")).unwrap_or(rel);
+    vfs::safe_relative_path(rel).with_context(|| format!("{vpath}: not a valid path"))?;
+    crate::journal::refuse_bookkeeping(rel)
+}
+
+/// Like [`put_loose`], recording in `journal` (the overlay folder's).
+pub(crate) fn put_loose_in(
+    game_dir: &Path,
+    vpath: &str,
+    data: &[u8],
+    description: &str,
+    journal: &Journal,
+) -> Result<PathBuf> {
+    check_loose(game_dir, vpath)?;
     let mods = mods_dir_or_create(game_dir)?;
     let folder = rage_mods::overlay::folder_name(game_dir);
     let rel = vpath.trim_start_matches('/');
@@ -719,6 +735,11 @@ pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<(
 
 /// Like [`remove_loose`], recording the journal entry under `group`.
 pub fn remove_loose_grouped(game_dir: &Path, vpath: &str, description: &str, group: Option<&str>) -> Result<()> {
+    remove_loose_in(game_dir, vpath, description, &Journal::new(&mods_dir_path(game_dir)).grouped(group))
+}
+
+/// Like [`remove_loose`], recording in `journal` (the overlay folder's).
+pub(crate) fn remove_loose_in(game_dir: &Path, vpath: &str, description: &str, journal: &Journal) -> Result<()> {
     let mods = rage_mods::mods_dir(game_dir).context("there is no overlay folder")?;
     let folder = rage_mods::overlay::folder_name(game_dir);
     let rel = vpath.trim_start_matches('/');
@@ -726,7 +747,7 @@ pub fn remove_loose_grouped(game_dir: &Path, vpath: &str, description: &str, gro
     if vfs::find_case_insensitive(&mods, rel).is_none_or(|p| !p.is_file()) {
         bail!("{vpath} is not in the {folder} folder; game files themselves are never deleted");
     }
-    Journal::new(&mods).grouped(group).delete_file(rel, description)
+    journal.delete_file(rel, description)
 }
 
 /// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack).
