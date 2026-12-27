@@ -30,7 +30,7 @@ files. That is not repeated in the table.
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (CLI `replace-model … model.yft.xml --out`) |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML: clips, timing and frames, CLI `xml`; `ycd-write` reads it back | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |

@@ -265,6 +265,20 @@ fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resour
     Ok(super::rdr2_model::read_template(node, template)?.1)
 }
 
+/// `openrage xml <file.ycd>`: a Red Dead Redemption 2 clip dictionary as the XML `ycd-write` reads.
+pub(crate) fn cmd_ycd_xml(game_dir: &Path, path: &str, out: Option<&Path>) -> Result<()> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let stem = name.get(..name.len().saturating_sub(4)).unwrap_or(name);
+    let xml = rage_formats::ycd_write::to_xml(&ycd_template(game_dir, path)?, stem)?;
+    let Some(file) = out else {
+        outln!("{}", xml.trim_end());
+        return Ok(());
+    };
+    fs::write(file, &xml).with_context(|| format!("writing {}", file.display()))?;
+    outln!("Wrote {} ({})", file.display(), human(xml.len() as u64));
+    Ok(())
+}
+
 /// The XML's content, the dictionary named after the file it is written to.
 fn ycd_edit(xml: &Path, out: &Path) -> Result<(rage_formats::ycd_write::Edit, String)> {
     let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;

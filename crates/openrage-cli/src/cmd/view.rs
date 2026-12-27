@@ -504,6 +504,9 @@ pub(crate) fn cmd_xml(
     if is_collision(path, tree) {
         return crate::cmd::rdr2_collision::cmd_collision_xml(game_dir, path, out, keys);
     }
+    if !tree && path.to_ascii_lowercase().ends_with(".ycd") {
+        return crate::cmd::rdr2::cmd_ycd_xml(game_dir, path, out);
+    }
     // Names of models, textures, … from the search index, so hashes read as names.
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
