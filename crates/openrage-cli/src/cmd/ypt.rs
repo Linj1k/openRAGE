@@ -93,7 +93,7 @@ fn run_name(y: &mut Ypt, w: &[&str], line: &str) -> std::result::Result<String, 
 fn show(file: &Path) -> Result<()> {
     let (_, res) = load(file)?;
     let m = ypt_model::parse(&res)?;
-    println!(
+    outln!(
         "{}: {} effects, {} emitters, {} particle rules",
         m.name,
         m.effects.len(),
@@ -101,14 +101,22 @@ fn show(file: &Path) -> Result<()> {
         m.particles.len()
     );
     for e in &m.effects {
-        println!("effect {}", e.name);
+        outln!("effect {}", e.name);
         for ev in &e.events {
             let em = ev.emitter.map(|i| m.emitters[i].name.as_str()).unwrap_or("?");
             let pa = ev.particle.map(|i| m.particles[i].name.as_str()).unwrap_or("?");
-            println!("  event: emitter {em} / particle {pa}");
+            outln!("  event: emitter {em} / particle {pa}");
         }
     }
     Ok(())
+}
+
+/// Whether both paths lead to the same file, however they are written.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The lines of the script file, then the ones given one by one.
@@ -132,16 +140,24 @@ fn packed(original: &[u8], y: &Ypt, no_oodle: bool) -> Result<Vec<u8>> {
 }
 
 fn apply(file: &Path, out: &Path, script: Option<&Path>, op: &[String], no_oodle: bool) -> Result<()> {
+    if same_file(file, out) {
+        anyhow::bail!("--out is the input file: give another path, the original is never overwritten");
+    }
     let (data, res) = load(file)?;
     let mut y = Ypt::new(&res)?;
     let lines = script_lines(script, op)?;
+    let mut reports = Vec::new();
     for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let report = run_line(&mut y, line).map_err(|e| anyhow::anyhow!("{line}: {e}"))?;
-        println!("{line}: {report}");
+        reports.push(format!("{line}: {report}"));
     }
     let file_out = packed(&data, &y, no_oodle)?;
     std::fs::write(out, &file_out)?;
-    println!("wrote {} ({} bytes)", out.display(), file_out.len());
+    // printed after the file is written: a closed pipe ends the program
+    for report in reports {
+        outln!("{report}");
+    }
+    outln!("wrote {} ({} bytes)", out.display(), file_out.len());
     Ok(())
 }
 
@@ -150,7 +166,7 @@ pub(crate) fn cmd_ypt(cmd: &YptCommand) -> Result<()> {
         YptCommand::Show { file } => show(file),
         YptCommand::Export { file } => {
             let (_, res) = load(file)?;
-            print!("{}", export(&ypt_model::parse(&res)?));
+            outln!("{}", export(&ypt_model::parse(&res)?).trim_end());
             Ok(())
         }
         YptCommand::Apply { file, out, script, op, no_oodle } => apply(file, out, script.as_deref(), op, *no_oodle),

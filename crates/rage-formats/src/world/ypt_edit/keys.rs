@@ -115,17 +115,33 @@ fn baked_row(property: &str) -> Option<usize> {
     })
 }
 
-/// A keyframe list as the game stores it: per key the time, the inverse of the step to the next one and the value.
+/// A keyframe list as the game stores it: per key the time, the inverse of the step from the previous one and the value.
+/// The first key, and a key at the same time as the one before it (a jump), have 0.
 fn key_bytes(keys: &[Key]) -> Vec<u8> {
     let mut b = Vec::with_capacity(keys.len() * 32);
-    for (i, k) in keys.iter().enumerate() {
-        let step = keys.get(i + 1).map(|n| n.time - k.time).unwrap_or(0.0);
+    let mut previous = None;
+    for k in keys {
+        let step = previous.map(|t| k.time - t).unwrap_or(0.0);
+        previous = Some(k.time);
         let inv = if step != 0.0 { 1.0 / step } else { 0.0 };
         for f in [k.time, inv, 0.0, 0.0, k.value[0], k.value[1], k.value[2], k.value[3]] {
             b.extend(f.to_le_bytes());
         }
     }
     b
+}
+
+/// The game's tools round the inverse steps their own way: where the stored one only differs by that, it stays.
+fn keep_steps(old: &[u8], count: usize, new: &mut [u8]) {
+    let count = count.min(new.len() / 32).min(old.len() / 32);
+    for i in 1..count {
+        let at = i * 32 + 4;
+        let read = |b: &[u8]| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let (stored, computed) = (read(old), read(new));
+        if (stored - computed).abs() <= computed.abs() * 1e-3 {
+            new[at..at + 4].copy_from_slice(&old[at..at + 4]);
+        }
+    }
 }
 
 /// `prop` or `prop#N`.
@@ -147,20 +163,24 @@ fn parse_key(part: &str, spec: &str) -> Result<(f32, Vec<f32>)> {
 
 fn check_keys(keys: &[(f32, Vec<f32>)], spec: &str) -> Result<()> {
     let sizes = keys.iter().all(|(_, v)| (1..=4).contains(&v.len()));
-    let rising = keys.windows(2).all(|w| w[0].0 < w[1].0);
+    // two keys at the same time are a jump, as the game's own files have them
+    let ordered = keys.windows(2).all(|w| w[0].0 <= w[1].0);
     let inside = keys.iter().all(|(t, _)| (0.0..=1.0).contains(t));
-    if sizes && rising && inside {
+    if sizes && ordered && inside {
         return Ok(());
     }
-    err(format!("1-4 values and rising times between 0 and 1 expected: {spec}"))
+    err(format!("1-4 values and times between 0 and 1 in order expected: {spec}"))
 }
 
 impl Ypt {
     /// Writes a keyframe list at `field` (a property structure): in place when the list does not grow, otherwise
     /// as a new array at the end of the virtual segment.
     pub fn write_keys(&mut self, field: usize, keys: &[Key]) -> Result<()> {
-        let data = key_bytes(keys);
+        let mut data = key_bytes(keys);
         let (n, cap) = (self.u16(field + 0x10) as usize, self.u16(field + 0x12) as usize);
+        if let Some(at) = self.ptr_at(field + 8) {
+            keep_steps(&self.v[at..], n, &mut data);
+        }
         match self.ptr_at(field + 8) {
             // only the values move: times and steps stay as the game's tools wrote them unless they changed
             Some(at) if n > 0 && n == keys.len() => self.put(at, &data),
@@ -256,12 +276,6 @@ impl Ypt {
         if !prop.contains(':') {
             return err(format!("use the full property name (class:m_prop), e.g. ptxu_Colour:m_rgbaMinKFP: '{prop}'"));
         }
-        // baked rows first: they are in the physical segment and need the table addresses of the unchanged graph
-        if kind == Kind::Particles
-            && let Some(row) = baked_row(prop)
-        {
-            self.bake_edit(rule, row, edit);
-        }
         let mut lists: Vec<KeyframeList> =
             self.rule_lists(kind, rule)?.into_iter().filter(|l| l.name == prop).collect();
         if let Some(i) = edit.index {
@@ -270,11 +284,19 @@ impl Ypt {
         if lists.is_empty() {
             return err(format!("no keyframe list for '{prop}'"));
         }
+        let new: Vec<Vec<Key>> = lists.iter().map(|l| edit.keys_for(l)).collect();
+        // baked rows first: they are in the physical segment and need the table addresses of the unchanged graph.
+        // Curves that stay as they are keep the rows the game's tools baked.
+        if kind == Kind::Particles
+            && lists.iter().zip(&new).any(|(l, keys)| l.keys != *keys)
+            && let Some(row) = baked_row(prop)
+        {
+            self.bake_edit(rule, row, edit);
+        }
         let mut written = 0;
-        for list in lists {
-            let keys = edit.keys_for(&list);
+        for (list, keys) in lists.iter().zip(&new) {
             written += keys.len();
-            self.write_keys((list.field - BASE) as usize, &keys)?;
+            self.write_keys((list.field - BASE) as usize, keys)?;
         }
         Ok(written)
     }

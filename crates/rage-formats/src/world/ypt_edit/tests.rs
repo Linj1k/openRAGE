@@ -95,3 +95,43 @@ fn a_curve_is_sampled_between_its_keys() {
     assert_eq!(sample(&keys, 0.5), vec![0.5, 1.0, 0.0, 0.0]);
     assert_eq!(sample(&keys, 2.0), vec![1.0, 2.0, 0.0, 0.0]);
 }
+
+/// The keys of the first list of the first particle rule, as bytes.
+fn colour_key_bytes(y: &Ypt, count: usize) -> Vec<u8> {
+    let out = y.to_resource();
+    let at = (ypt_model::parse(&out).unwrap().particles[0].behaviours[0].keyframes[0].keys_ptr - BASE) as usize;
+    out.system[at..at + 32 * count].to_vec()
+}
+
+#[test]
+fn a_key_holds_the_inverse_of_the_step_from_the_previous_one() {
+    let (mut y, _) = edited();
+    let rule = y.find(Kind::Particles, "part").unwrap();
+    let e = KeyEdit::parse("ptxu_Colour:m_rgbaMinKFP=0:1;0.5:1;0.5:0;0.75:0").unwrap();
+    assert_eq!(y.edit_keys(Kind::Particles, rule, &e).unwrap(), 4);
+    let inverses: Vec<f32> =
+        colour_key_bytes(&y, 4).chunks(32).map(|k| f32::from_le_bytes(k[4..8].try_into().unwrap())).collect();
+    assert_eq!(inverses, [0.0, 2.0, 0.0, 4.0]);
+}
+
+#[test]
+fn applying_the_keys_a_file_has_leaves_their_bytes_alone() {
+    let (mut y, _) = edited();
+    let rule = y.find(Kind::Particles, "part").unwrap();
+    let spec = "ptxu_Colour:m_rgbaMinKFP=0:1,0,0,1;0.4:0,1,0,1;0.4:0,0,1,1;1:1,1,1,1";
+    y.edit_keys(Kind::Particles, rule, &KeyEdit::parse(spec).unwrap()).unwrap();
+    // the game's own files round a step a little differently: that has to survive too
+    let out = y.to_resource();
+    let at = (ypt_model::parse(&out).unwrap().particles[0].behaviours[0].keyframes[0].keys_ptr - BASE) as usize;
+    let step = f32::from_bits((1.0f32 / 0.4).to_bits() + 3);
+    y.put(at + 32 + 4, &step.to_le_bytes());
+    let before = colour_key_bytes(&y, 4);
+    let keys = ypt_model::parse(&y.to_resource()).unwrap().particles[0].behaviours[0].keyframes[0].keys.clone();
+    let text: Vec<String> = keys
+        .iter()
+        .map(|k| format!("{}:{}", k.time, k.value.iter().map(f32::to_string).collect::<Vec<_>>().join(",")))
+        .collect();
+    let again = KeyEdit::parse(&format!("ptxu_Colour:m_rgbaMinKFP={}", text.join(";"))).unwrap();
+    y.edit_keys(Kind::Particles, rule, &again).unwrap();
+    assert_eq!(colour_key_bytes(&y, 4), before);
+}
