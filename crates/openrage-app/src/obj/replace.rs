@@ -267,8 +267,12 @@ fn read_input(r: &Request, original: &Resource, encode: bool, out: &mut Replacem
     }
     let own = own_textures(model);
     let dirt = own_dirt(model);
+    for p in pictures.values().filter(|p| is_edited_dirt(p, &dirt)) {
+        let what = "the game mixes dirt from its own texture, change that one";
+        out.warnings.push(format!("the changed picture {} is not used: {what}", p.name));
+    }
     let same = |p: &files::Picture| {
-        if dirt.iter().any(|d| p.is_dirt_of(d)) {
+        if dirt.iter().any(|(d, ..)| p.is_dirt_of(d)) {
             return true;
         }
         let of_name = own.get(&p.name).into_iter().flatten();
@@ -313,11 +317,35 @@ fn own_textures(model: &LoadedModel) -> HashMap<String, Vec<&Texture>> {
     out
 }
 
-/// The names of the textures of dirt, by [`texture_name`]: an export has pictures of its own of them.
-fn own_dirt(model: &LoadedModel) -> HashSet<String> {
-    let shaders = model.drawables.iter().flat_map(|(_, d)| &d.shaders);
-    let dirt = shaders.filter(|s| matches!(s.decal, Some(MaskDecal::Dirt(_))));
-    dirt.filter_map(|s| s.base_texture()).map(texture_name).collect()
+/// The textures of dirt, by [`texture_name`], with their masks: an export has pictures of its own of them.
+fn own_dirt(model: &LoadedModel) -> Vec<(String, [f32; 3], &Texture)> {
+    let mut out = Vec::new();
+    for (_, d) in &model.drawables {
+        for s in &d.shaders {
+            if let (Some(MaskDecal::Dirt(mask)), Some(name)) = (s.decal, s.base_texture())
+                && let Some(t) = model.texture(d, name)
+            {
+                out.push((texture_name(name), mask, t));
+            }
+        }
+    }
+    out
+}
+
+/// Whether `p` is an export's picture of dirt that was changed since. Only its opacity says something, and
+/// programs may round it.
+fn is_edited_dirt(p: &files::Picture, dirt: &[(String, [f32; 3], &Texture)]) -> bool {
+    let as_exported = |mask: [f32; 3], t: &Texture| {
+        (t.width, t.height) == (p.width, p.height)
+            && t.to_rgba().is_some_and(|own| {
+                own.as_chunks::<4>().0.iter().zip(p.rgba.as_chunks::<4>().0).all(|(o, new)| {
+                    let opacity = MaskDecal::dirt_opacity(mask, [o[0], o[1], o[2]].map(|v| f32::from(v) / 255.0));
+                    ((opacity * 255.0).round() as u8).abs_diff(new[3]) <= 2
+                })
+            })
+    };
+    let mut of_name = dirt.iter().filter(|(name, ..)| p.is_dirt_of(name)).peekable();
+    of_name.peek().is_some() && !of_name.any(|(_, mask, t)| as_exported(*mask, t))
 }
 
 /// Where the viewer puts the drawables of a dictionary to show them side by side, by name.

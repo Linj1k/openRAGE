@@ -138,3 +138,20 @@ fn files_of_an_export_are_found_beside_it() {
     assert!(sibling_levels(&dir.join("a.glb")).is_empty());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_changed_picture_of_dirt_is_noticed() {
+    let own = rage_formats::ydr_write::texture_from_rgba("Decal", 4, 4, &[255, 0, 0, 255].repeat(16)).unwrap();
+    let dirt = [("decal".to_owned(), [1.0, 0.0, 0.0], &own)];
+    let picture = |name: &str, alpha: u8| files::Picture {
+        name: name.into(),
+        width: 4,
+        height: 4,
+        rgba: [255, 255, 255, alpha].repeat(16),
+        colour_only: false,
+    };
+    assert!(!is_edited_dirt(&picture("decal_dirt_1_0_0", 255), &dirt));
+    assert!(is_edited_dirt(&picture("decal_dirt_1_0_0", 100), &dirt));
+    // Another picture that only sounds like it.
+    assert!(!is_edited_dirt(&picture("road_dirt_1", 100), &dirt));
+}
