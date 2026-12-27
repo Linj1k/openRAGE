@@ -5286,3 +5286,121 @@ msgstr "Keine Touren mehr zeigen"
 #: crates/openrage-ui/ui/components/tour.slint:320
 msgid "Done"
 msgstr "Fertig"
+
+#: crates/openrage-ui/ui/windows/main.slint:694
+msgid "Replace model from file…"
+msgstr "Modell aus Datei ersetzen…"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:58
+msgid "Choose file…"
+msgstr "Datei auswählen…"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:87
+msgid "Replace collision from file"
+msgstr "Kollision aus Datei ersetzen"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:87
+msgid "Replace model from file"
+msgstr "Modell aus Datei ersetzen"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:126
+msgid ""
+"The meshes of the file become the collision. A material named like one of "
+"the game's collision materials (CONCRETE, for example) gets it."
+msgstr ""
+"Die Meshes der Datei werden zur Kollision. Ein Material, das wie eines der "
+"Kollisionsmaterialien des Spiels heißt (zum Beispiel CONCRETE), bekommt "
+"dieses."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:127
+msgid ""
+"The meshes of the file replace those of the model; its shaders, skeleton and "
+"everything else stay. Export the model to glTF or OBJ first and keep the "
+"names of its materials and objects, then everything finds its place again."
+msgstr ""
+"Die Meshes der Datei ersetzen die des Modells; seine Shader, das Skelett und "
+"alles andere bleiben. Exportiere das Modell zuerst als glTF oder OBJ und "
+"behalte die Namen der Materialien und Objekte bei, dann findet alles wieder "
+"seinen Platz."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:132
+msgid "Collision file (.glb, .gltf, .obj)"
+msgstr "Kollisionsdatei (.glb, .gltf, .obj)"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:132
+msgid "Model file (.glb, .gltf, .obj)"
+msgstr "Modelldatei (.glb, .gltf, .obj)"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:133
+msgid "No file chosen yet"
+msgstr "Noch keine Datei gewählt"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:141
+msgid "Further detail levels"
+msgstr "Weitere Detailstufen"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:164
+msgid "Add level…"
+msgstr "Stufe hinzufügen…"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:170
+msgid ""
+"Models shown from further away. Without any, the new model is used at every "
+"distance."
+msgstr ""
+"Modelle, die aus größerer Entfernung zu sehen sind. Ohne sie wird das neue "
+"Modell in jeder Entfernung verwendet."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:176
+msgid "Collision to replace"
+msgstr "Zu ersetzende Kollision"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:176
+msgid "Drawable to replace"
+msgstr "Zu ersetzendes Drawable"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:188
+msgid ""
+"Objects of the file that are named like one of them replace that one in any "
+"case."
+msgstr ""
+"Objekte der Datei, die wie eines davon heißen, ersetzen in jedem Fall dieses."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:194
+msgid "New collision"
+msgstr "Neue Kollision"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:195
+msgid "The collision stays as it is"
+msgstr "Die Kollision bleibt, wie sie ist"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:206
+msgid "Copy the structure from"
+msgstr "Aufbau übernehmen von"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:214
+msgid "Path of another .ybn in the game"
+msgstr "Pfad einer anderen .ybn im Spiel"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:217
+msgid "Only needed when the collision has no triangle mesh of its own."
+msgstr "Nur nötig, wenn die Kollision kein eigenes Dreiecksnetz hat."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:221
+msgid "Use the file's pictures as textures"
+msgstr "Bilder der Datei als Texturen verwenden"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:227
+msgid "Start from the game's original file, not from an already changed one"
+msgstr ""
+"Von der Originaldatei des Spiels ausgehen, nicht von einer schon geänderten"
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:242
+msgid "Replaced. Undo (or History) brings the file back as it was."
+msgstr ""
+"Ersetzt. Rückgängig (oder der Verlauf) stellt die Datei wieder her, wie sie "
+"war."
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:298
+msgid "Changing files needs edit mode."
+msgstr "Zum Ändern von Dateien muss der Bearbeitungsmodus aktiv sein."

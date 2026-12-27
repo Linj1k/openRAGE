@@ -13,8 +13,6 @@ mod openformats;
 mod plugin;
 mod rdr2;
 mod rdr2_collision;
-mod rdr2_model;
-mod rdr2_xml;
 mod search;
 mod update;
 mod verify;

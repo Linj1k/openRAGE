@@ -14,7 +14,8 @@ pub(crate) enum Export {
     Dds,
     /// A model as glTF (`.glb`).
     Gltf,
-    /// A model of GTA VI as `.obj`, whose changed shape can be imported again.
+    /// A model or collision as Wavefront OBJ (`.obj`), which "Replace model from file" reads back; of GTA VI
+    /// one whose changed shape can be imported again.
     Obj,
     /// OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`, `.otd`).
     OpenFormats,
@@ -101,7 +102,11 @@ impl Export {
         match self {
             Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
-            Self::Obj => openrage_app::gta6::geometry::is_model(&item.name),
+            Self::Obj => {
+                let resource = item.kind == ItemKind::Resource;
+                openrage_app::gta6::geometry::is_model(&item.name)
+                    || (resource && openrage_app::obj::export::can_export(&item.name))
+            }
             Self::OpenFormats => has_openformats(listing, item),
             Self::Xml => is_meta_file(item),
             Self::Text => text_file(&item.name).is_some(),
