@@ -7,7 +7,7 @@ use crate::test_env::{Scratch, main_window};
 use crate::with_app;
 
 fn rdr2_file(data: Vec<u8>) -> Original {
-    Original { data, rdr2: true }
+    Original::File(openrage_app::metadata::Original { data, rdr2: true })
 }
 
 #[test]

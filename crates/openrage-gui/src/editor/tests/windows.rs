@@ -11,7 +11,7 @@ fn open_text(ui: &AppWindow, vpath: &str, data: &[u8]) -> EditorWindow {
 }
 
 fn rdr2_file(data: Vec<u8>) -> Original {
-    Original { data, rdr2: true }
+    Original::File(openrage_app::metadata::Original { data, rdr2: true })
 }
 
 #[test]

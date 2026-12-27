@@ -50,6 +50,12 @@ pub(crate) fn read_rdr2_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
     openrage_app::rdr2::metadata::file(&game_dir, vpath)
 }
 
+/// A file of GTA VI as Extract saves it, a resource with what says how to read it.
+pub(crate) fn read_gta6_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
+    let game_dir = with_app(|a| a.game_dir.clone()).ok_or_else(|| anyhow::anyhow!("no game folder"))?;
+    openrage_app::gta6::install::read_file(&game_dir, vpath)
+}
+
 /// Whether the open game's binary metadata can be written from XML, and whether it is Red Dead Redemption 2.
 pub(crate) fn metadata_game() -> Option<bool> {
     match current_game(&["rdr2", "gta5"])? {

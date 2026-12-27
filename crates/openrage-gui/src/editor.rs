@@ -3,7 +3,6 @@
 //! folder (with undo) like every other change.
 
 use openrage_app::gta4::TextForm;
-use openrage_app::metadata::Original;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -253,7 +252,12 @@ impl Document {
             return Ok(new.unwrap_or_else(|| original.clone()));
         }
         if let Some(original) = &self.metadata {
-            return original.with_xml(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{e:#}"));
+            let xml = String::from_utf8_lossy(&bytes);
+            let new = match original {
+                Original::File(file) => file.with_xml(&xml),
+                Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
+            };
+            return new.map_err(|e| format!("{e:#}"));
         }
         match self.table {
             Some(kind) => texttable::from_text(kind, &String::from_utf8_lossy(&bytes)).map_err(|e| format!("{e:#}")),
@@ -275,6 +279,14 @@ impl Document {
         }
         out
     }
+}
+
+/// The metadata file that edited XML is put back into, by the game whose format it has.
+pub enum Original {
+    /// Of GTA V or Red Dead Redemption 2, written anew.
+    File(openrage_app::metadata::Original),
+    /// Of GTA VI, whose values are changed in place.
+    Gta6(Vec<u8>),
 }
 
 thread_local! {
@@ -317,6 +329,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
 /// Sets the initial look and content of a new editor window.
 fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     win.set_overlay_folder(crate::overlay_name().into());
+    win.set_single_files(crate::is_gta6());
     win.set_write_in_game(crate::writes_in_game());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(win);
