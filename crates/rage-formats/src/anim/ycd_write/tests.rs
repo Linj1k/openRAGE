@@ -312,3 +312,24 @@ fn a_quaternion_with_four_floats_ignores_the_cached_channel() {
         .replace(r#"<Item type="QuantizeFloat"><Values>0</Values></Item>"#, &channels);
     assert_eq!(parse_xml(&xml).unwrap().animations[0].values[0], [[0.0, 0.0, 0.6, 0.8]]);
 }
+
+#[test]
+fn a_dictionary_as_xml_reads_back_into_itself() {
+    let mut new = moving(20);
+    new.values[1] = vec![[1.5, 0.0, 0.0, 0.0]; 20];
+    new.single = vec![1];
+    let layer = NewLayer { animation: None, start: 0.0, end: new.duration, rate: 1.0, keep_remap: true };
+    let parts = vec![NewPart { duration: new.duration, layers: vec![layer] }];
+    let edit = Edit { animations: vec![new], clips: vec![NewClip { name: OLD.into(), parts }], name: None };
+    let written = write_rdr2(&template(), &edit).unwrap();
+
+    let read = parse_xml(&to_xml(&written, "a<b").unwrap()).unwrap();
+    assert_eq!(read.name.as_deref(), Some("a<b"));
+    assert_eq!((read.clips[0].name.as_str(), read.animations[0].name.as_str()), (OLD, "body"));
+    assert!(read.clips[0].parts[0].layers[0].keep_remap, "the template's time remapping stays");
+    assert_eq!(read.animations[0].single, [1, 3]);
+    assert_eq!(read.animations[0].values[0].len(), 20);
+    let again = write_rdr2(&written, &Edit { name: None, ..read }).unwrap();
+    assert_eq!(parse_ycd(&again).unwrap().clips[0].parts.len(), 1);
+    assert_eq!(check_rewrite(&again).unwrap(), 1);
+}

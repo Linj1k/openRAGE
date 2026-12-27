@@ -160,7 +160,8 @@ pub(crate) enum Command {
         openformats: bool,
     },
     /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) or a Red Dead Redemption 2
-    /// collision (.ybn, which `replace-model` reads back) to XML.
+    /// collision (.ybn, which `replace-model` reads back) or clip dictionary (.ycd, which
+    /// `ycd-write` reads back) to XML.
     Xml {
         /// Virtual path of the file.
         path: String,
