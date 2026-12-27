@@ -166,7 +166,12 @@ fn oodle_pages_are_stored_unpacked() {
     let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
     ed.set("textures/t.ytd", packed).unwrap();
     // A deflated file, as in a `stream` folder, is unpacked the same way.
-    let deflated = crate::rpf8::stream_file(&crate::rpf8::parse_resource_file(&plain).unwrap(), true).unwrap();
+    // By hand, as `stream_file` only compresses resources without graphics.
+    let mut deflated = plain[..16].to_vec();
+    deflated[4..8].copy_from_slice(&2u32.to_le_bytes());
+    let mut encoder = flate2::write::DeflateEncoder::new(&mut deflated, flate2::Compression::default());
+    std::io::Write::write_all(&mut encoder, &pages).unwrap();
+    encoder.finish().unwrap();
     assert!(deflated.len() < plain.len() && crate::rpf8::has_packed_pages(&deflated));
     ed.set("textures/d.ytd", deflated).unwrap();
     // Pages that do not unpack are refused, and nothing is added for them.
