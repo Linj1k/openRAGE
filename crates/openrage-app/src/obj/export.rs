@@ -44,18 +44,28 @@ impl Exported {
         let stem = self.files.first().map_or("model", |(n, _)| n.split('.').next().unwrap_or(n));
         let folders = (1u32..).map(|n| if n == 1 { stem.to_owned() } else { format!("{stem}_{n}") });
         let mut places = std::iter::once(dir.to_owned()).chain(folders.map(|f| dir.join(f)));
-        let free = places.find(|p| self.fits(p)).context("no free folder")?;
+        let is_folder = |p: &Path| p.is_dir() || p.symlink_metadata().is_err();
+        let free = places.find(|p| is_folder(p) && self.others_in(p).is_empty()).context("no free folder")?;
         self.save(&free)
     }
 
-    /// Whether no other file would be overwritten in `dir`.
-    fn fits(&self, dir: &Path) -> bool {
-        let is_free = |(name, data): &(String, Vec<u8>)| {
+    /// Like [`Self::save`], but an error, with nothing written, when files of another content would be overwritten.
+    pub fn save_new(&self, dir: &Path) -> Result<PathBuf> {
+        let others = self.others_in(dir);
+        if !others.is_empty() {
+            bail!("{} has other files of these names, nothing was written: {}", dir.display(), others.join(", "));
+        }
+        self.save(dir)
+    }
+
+    /// The names of files in `dir` that have another content than those of the export.
+    fn others_in(&self, dir: &Path) -> Vec<&str> {
+        let is_other = |(name, data): &&(String, Vec<u8>)| {
             let path = dir.join(name);
             // A link that leads nowhere counts as a file.
-            path.symlink_metadata().is_err() || std::fs::read(&path).is_ok_and(|old| old == *data)
+            path.symlink_metadata().is_ok() && !std::fs::read(&path).is_ok_and(|old| old == *data)
         };
-        (dir.is_dir() || dir.symlink_metadata().is_err()) && self.files.iter().all(is_free)
+        self.files.iter().filter(is_other).map(|(name, _)| name.as_str()).collect()
     }
 
     /// Writes the files into `dir`; gives the path of the main one.

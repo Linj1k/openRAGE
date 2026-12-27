@@ -557,6 +557,10 @@ pub(crate) enum Command {
         /// pictures beside it, as .obj. Collisions too. GTA VI: an .obj has the vertices to move.
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// Overwrite files that are there already. Without it an export as .obj writes nothing if one of its
+        /// files (.obj, .mtl, pictures, detail levels) would replace another.
+        #[arg(short, long, requires = "export")]
+        force: bool,
         /// Render a preview image (PNG).
         #[arg(long)]
         render: Option<PathBuf>,

@@ -69,6 +69,9 @@ openrage replace-model <path> model.obj --mods
 - glTF also carries bone weights: vertices keep them when the joints are named
   like the model's bones. An OBJ has none; its vertices take those of the
   original's nearest vertex. Vertex colours are in both.
+- An export as OBJ keeps other files of the same names, such as an edited
+  picture: the window writes into a new folder beside them, the command line
+  writes nothing (`--force` overwrites them).
 - An OBJ holds one detail level: the others are written beside it as
   `name_lod1.obj` and so on, the collision of a `.ydr` or `.wft` as
   `name_collision.obj`. The window picks them up with the file.
