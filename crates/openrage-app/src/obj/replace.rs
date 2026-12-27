@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
+use rage_formats::drawable::MaskDecal;
 use rage_formats::math::{self, Mat4};
 use rage_formats::texture::Texture;
 use rage_formats::ydr_write as w;
@@ -255,6 +256,7 @@ fn read_input(r: &Request, original: &Resource, encode: bool, out: &mut Replacem
             pictures.entry(material).or_insert(p);
         });
     }
+    super::palette::keep_alpha(&mut input.levels, original, r.vpath)?;
     let Some(model) = &input.loaded else {
         return encode_all(input, pictures, encode);
     };
@@ -264,23 +266,24 @@ fn read_input(r: &Request, original: &Resource, encode: bool, out: &mut Replacem
         input.known.shown.insert(name.clone(), names);
     }
     let own = own_textures(model);
+    let dirt = own_dirt(model);
     let same = |p: &files::Picture| {
-        if p.name.contains(super::skin::DIRT) {
+        if dirt.iter().any(|d| p.is_dirt_of(d)) {
             return true;
         }
         let of_name = own.get(&p.name).into_iter().flatten();
         of_name.filter(|t| (t.width, t.height) == (p.width, p.height)).any(|t| t.to_rgba().as_ref() == Some(&p.rgba))
     };
-    let unchanged: HashSet<String> = pictures.iter().filter(|(_, p)| same(p)).map(|(m, _)| m.clone()).collect();
-    input.known.unchanged = unchanged;
+    let unchanged = pictures.iter().filter(|(_, p)| same(p)).map(|(m, p)| (m.clone(), Arc::new(p.clone())));
+    input.known.unchanged = unchanged.collect();
     encode_all(input, pictures, encode)
 }
 
 /// The pictures as textures. One the game has already, or that is not going to be written, only has to be
-/// there: a blank one stands for it.
+/// there: a blank one stands for it. (The fitter makes the real one if a shader needs it that does not show it.)
 fn encode_all(mut input: Input, pictures: HashMap<String, files::Picture>, encode: bool) -> Result<Input> {
     for (material, picture) in pictures {
-        let same = input.known.unchanged.contains(&material);
+        let same = input.known.unchanged.contains_key(&material);
         if picture.colour_only {
             input.known.colour_only.insert(material.clone());
         }
@@ -308,6 +311,13 @@ fn own_textures(model: &LoadedModel) -> HashMap<String, Vec<&Texture>> {
         }
     }
     out
+}
+
+/// The names of the textures of dirt, by [`texture_name`]: an export has pictures of its own of them.
+fn own_dirt(model: &LoadedModel) -> HashSet<String> {
+    let shaders = model.drawables.iter().flat_map(|(_, d)| &d.shaders);
+    let dirt = shaders.filter(|s| matches!(s.decal, Some(MaskDecal::Dirt(_))));
+    dirt.filter_map(|s| s.base_texture()).map(texture_name).collect()
 }
 
 /// Where the viewer puts the drawables of a dictionary to show them side by side, by name.

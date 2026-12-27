@@ -176,6 +176,9 @@ fn colours_behind_positions_are_read() {
     let text = "v 0 0 0 1 0.5 0.25\nv 1 0 0 0 0 0 0.5\nv 0 1 0 1 1 1\nusemtl a\nf 1 2 3\n";
     let m = &read(text).unwrap()[0];
     assert_eq!(m.colors, [[1.0, 0.5, 0.25, 1.0], [0.0, 0.0, 0.0, 0.5], [1.0; 4]]);
+    assert!(!m.no_alpha);
+    let m = &read("v 0 0 0 1 0.5 0.25\nv 1 0 0 0 0 0\nv 0 1 0 1 1 1\nusemtl a\nf 1 2 3\n").unwrap()[0];
+    assert!(m.no_alpha && m.colors.iter().all(|c| c[3] == 1.0));
     // A weight (`w`) is no colour.
     assert!(read("v 0 0 0 1\nv 1 0 0 1\nv 0 1 0 1\nf 1 2 3\n").unwrap()[0].colors.is_empty());
 }

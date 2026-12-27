@@ -479,7 +479,7 @@ pub(crate) enum Command {
         /// Put the new drawable into the mods folder in place of the original (can be undone).
         #[arg(long, conflicts_with = "out")]
         mods: bool,
-        /// Put every OBJ material on this shader of the drawable.
+        /// Put every OBJ material on this shader of the drawable (but those named `#n` on shader n).
         #[arg(long)]
         shader: Option<u16>,
         /// Further detail levels, from closest to furthest (up to three model files).

@@ -79,3 +79,25 @@ fn models_and_collisions_can_be_exported_and_nothing_else() {
     assert!(can_export("a/B.YDR") && can_export("x.wbd") && can_export("x.ybn"));
     assert!(!can_export("x.ytd") && !can_export("x.#dr") && !can_export("ydr"));
 }
+
+#[test]
+fn an_export_beside_others_overwrites_nothing() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/openrage-obj-export")
+        .join(std::process::id().to_string());
+    let _ = std::fs::remove_dir_all(&dir);
+    let made = |obj: &str, png: &str| Exported {
+        files: vec![("a.obj".to_owned(), obj.into()), ("wood.png".to_owned(), png.into())],
+        ..Default::default()
+    };
+    let model = made("model", "wood");
+    assert_eq!(model.save_beside(&dir).unwrap(), dir.join("a.obj"));
+    // The same again changes nothing; a collision of the same name, or an edited picture, is kept.
+    assert_eq!(model.save_beside(&dir).unwrap(), dir.join("a.obj"));
+    assert_eq!(made("collision", "wood").save_beside(&dir).unwrap(), dir.join("a/a.obj"));
+    std::fs::write(dir.join("wood.png"), "edited").unwrap();
+    assert_eq!(model.save_beside(&dir).unwrap(), dir.join("a_2/a.obj"));
+    assert_eq!(std::fs::read(dir.join("a.obj")).unwrap(), b"model");
+    assert_eq!(std::fs::read(dir.join("wood.png")).unwrap(), b"edited");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

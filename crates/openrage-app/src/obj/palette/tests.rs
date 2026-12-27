@@ -36,6 +36,17 @@ fn a_triangle_starts_with_its_row_and_goes_on_with_the_nearest() {
 }
 
 #[test]
+fn only_the_alpha_comes_from_the_original() {
+    let mut m = ObjMesh { colors: vec![[0.5, 0.25, 1.0, 1.0]; 3], no_alpha: true, ..mesh() };
+    let faded = |x: f32, a: f32| {
+        let (p, look) = at(x, 0.0, 0.0);
+        (p, Look { colour: [0.0, 0.0, 0.0, a], ..look })
+    };
+    take_alpha(&mut m, &Near::new([faded(0.0, 0.0), faded(1.1, 0.5), faded(5.0, 0.75)]).unwrap());
+    assert_eq!(m.colors, [[0.5, 0.25, 1.0, 0.0], [0.5, 0.25, 1.0, 0.5], [0.5, 0.25, 1.0, 0.5]]);
+}
+
+#[test]
 fn vertices_at_one_place_are_told_apart_by_their_texture() {
     let mut m = ObjMesh { uvs: vec![[0.5, 0.0]; 3], ..mesh() };
     colour(&mut m, &[7, 9], [at(0.0, 7.0, 0.0), at(0.0, 9.0, 0.5), at(0.0, 3.0, 0.5)].into_iter());

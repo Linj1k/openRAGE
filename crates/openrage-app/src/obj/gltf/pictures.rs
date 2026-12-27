@@ -11,6 +11,50 @@ use super::{Picture, index, item, list, picture};
 /// The largest side of a picture that is decoded; the games' textures stop there.
 const MAX_SIDE: u32 = 8192;
 
+/// Which texture coordinates a material's colour picture uses, and how it moves them (`KHR_texture_transform`).
+#[derive(Debug, PartialEq)]
+pub(super) struct Placing {
+    pub(super) set: usize,
+    offset: [f32; 2],
+    rotation: f32,
+    scale: [f32; 2],
+}
+
+impl Default for Placing {
+    fn default() -> Self {
+        Self { set: 0, offset: [0.0; 2], rotation: 0.0, scale: [1.0; 2] }
+    }
+}
+
+impl Placing {
+    pub(super) fn of(doc: &Value, material: Option<usize>) -> Result<Self> {
+        let Some(material) = material else { return Ok(Self::default()) };
+        let info = &item(doc, "materials", material)?["pbrMetallicRoughness"]["baseColorTexture"];
+        let change = &info["extensions"]["KHR_texture_transform"];
+        let number = |v: &Value, none: f32| v.as_f64().map_or(none, |v| v as f32);
+        let pair = |key: &str, none: f32| [0, 1].map(|k| number(&change[key][k], none));
+        Ok(Self {
+            set: index(&change["texCoord"])?.or(index(&info["texCoord"])?).unwrap_or(0),
+            offset: pair("offset", 0.0),
+            rotation: number(&change["rotation"], 0.0),
+            scale: pair("scale", 1.0),
+        })
+    }
+
+    /// The games have no such setting: the coordinates themselves are moved. Scaled, then turned
+    /// counter-clockwise (`v` points down), then shifted.
+    pub(super) fn apply(&self, uvs: &mut [[f32; 2]]) {
+        if *self == (Self { set: self.set, ..Self::default() }) {
+            return;
+        }
+        let (sin, cos) = self.rotation.sin_cos();
+        for uv in uvs {
+            let [u, v] = [uv[0] * self.scale[0], uv[1] * self.scale[1]];
+            *uv = [cos * u + sin * v + self.offset[0], cos * v - sin * u + self.offset[1]];
+        }
+    }
+}
+
 /// The colour picture of a material, or a small one of its colour.
 pub(super) fn of_material(
     doc: &Value,

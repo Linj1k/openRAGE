@@ -222,6 +222,64 @@ fn the_own_export_comes_back_bit_for_bit() {
 }
 
 #[test]
+fn a_moved_picture_moves_the_coordinates() {
+    let read = |info: Value| {
+        let mut d = Data::default();
+        let p = d.floats(&TRIANGLE, "VEC3");
+        let first = d.floats(&[[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0]], "VEC2");
+        let second = d.floats(&[[0.5f32, 0.5]; 3], "VEC2");
+        let of = json!({"POSITION": p, "TEXCOORD_0": first, "TEXCOORD_1": second});
+        let file = d.doc(json!({
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": of, "material": 0}]}],
+            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": info}}]
+        }));
+        // Without the pictures: the file has none.
+        super::read(&file, Path::new("."), false, &none()).unwrap().meshes.remove(0).uvs
+    };
+    let moved = |change: Value| json!({"index": 0, "extensions": {"KHR_texture_transform": change}});
+    assert_eq!(read(json!({"index": 0})), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(read(json!({"index": 0, "texCoord": 1})), [[0.5; 2]; 3]);
+    assert_eq!(read(moved(json!({"texCoord": 1, "offset": [0.25, 0.0]}))), [[0.75, 0.5]; 3]);
+    assert_eq!(read(json!({"index": 0, "texCoord": 7})), [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+    // The specification's example: the lower left quarter of the picture, turned.
+    let quarter = read(moved(json!({"offset": [0, 1], "rotation": std::f32::consts::FRAC_PI_2, "scale": [0.5, 0.5]})));
+    for (uv, want) in quarter.iter().zip([[0.0, 1.0], [0.0, 0.5], [0.5, 1.0]]) {
+        assert!((uv[0] - want[0]).abs() < 1e-6 && (uv[1] - want[1]).abs() < 1e-6, "{uv:?} {want:?}");
+    }
+}
+
+#[test]
+fn a_skin_without_joints_binds_nothing() {
+    let mut d = Data::default();
+    let p = d.floats(&TRIANGLE, "VEC3");
+    let (j, w) = (d.add(vec![0; 12], 3, 5121, "VEC4", false), d.floats(&[[0.0f32; 4]; 3], "VEC4"));
+    let of = json!({"POSITION": p, "JOINTS_0": j, "WEIGHTS_0": w});
+    let file = d.doc(json!({
+        "nodes": [{"mesh": 0, "skin": 0}], "skins": [{"joints": []}],
+        "meshes": [{"primitives": [{"attributes": of}]}]
+    }));
+    // An error would do as well; it must not crash.
+    if let Ok(read) = meshes(&file) {
+        assert_eq!(read[0].positions.len(), 3);
+    }
+}
+
+#[test]
+fn colours_without_alpha_are_told_apart() {
+    let read = |colours: &dyn Fn(&mut Data) -> usize| {
+        let mut d = Data::default();
+        let p = d.floats(&TRIANGLE, "VEC3");
+        let c = colours(&mut d);
+        let of = json!({"POSITION": p, "COLOR_0": c});
+        let file = d.doc(json!({"nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": of}]}]}));
+        meshes(&file).unwrap().remove(0).no_alpha
+    };
+    assert!(read(&|d| d.floats(&[[0.5f32; 3]; 3], "VEC3")));
+    assert!(!read(&|d| d.floats(&[[0.5f32; 4]; 3], "VEC4")));
+}
+
+#[test]
 fn strips_and_fans_become_triangles() {
     assert_eq!(triangles(vec![0, 1, 2, 3], 5), [0, 1, 2, 2, 1, 3]);
     assert_eq!(triangles(vec![0, 1, 2, 3], 6), [0, 1, 2, 0, 2, 3]);
@@ -294,6 +352,14 @@ fn a_small_file_cannot_grow_without_end() {
     let p = d.floats(&vec![[1.0f32; 3]; 1000], "VEC3");
     let file = d.doc(json!({"nodes": nodes, "meshes": [{"primitives": [{"attributes": {"POSITION": p}}]}]}));
     assert!(meshes(&file).unwrap_err().to_string().contains("vertices"));
+    // Counts whose sum does not fit.
+    let most = json!({
+        "asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
+        "accessors": [{"componentType": 5126, "count": 1, "type": "VEC3"},
+            {"componentType": 5126, "count": u64::MAX, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}, {"attributes": {"POSITION": 1}}]}]
+    });
+    assert!(meshes(&glb(&most, &[])).is_err());
     // Values that are not in the file at all.
     let empty = json!({
         "asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],

@@ -24,6 +24,12 @@ pub struct Picture {
 }
 
 impl Picture {
+    /// Whether this is the picture a glTF export makes of the dirt texture `base`: named after it and its mask.
+    pub(super) fn is_dirt_of(&self, base: &str) -> bool {
+        let mask = self.name.strip_prefix(base).and_then(|rest| rest.strip_prefix(super::skin::DIRT));
+        mask.is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit() || b == b'_'))
+    }
+
     /// The picture as a texture of the game's.
     pub fn texture(&self) -> Result<Texture> {
         Ok(rage_formats::ydr_write::texture_from_rgba(&self.name, self.width, self.height, &self.rgba)?)

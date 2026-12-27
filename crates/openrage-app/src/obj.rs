@@ -26,6 +26,7 @@ pub mod rdr2;
 pub mod replace;
 mod skin;
 
+pub use files::Picture;
 pub use skin::Skin;
 
 /// Triangles of one material.
@@ -37,6 +38,8 @@ pub struct ObjMesh {
     pub uvs: Vec<[f32; 2]>,
     /// RGBA 0–1 per vertex, or empty.
     pub colors: Vec<[f32; 4]>,
+    /// The file has colours, but says nothing of their alpha.
+    pub no_alpha: bool,
     pub indices: Vec<u32>,
     /// The bones the vertices are bound to, if the file has any (glTF).
     pub skin: Skin,
@@ -79,6 +82,8 @@ struct ObjReader {
     current: usize,
     has_uv: bool,
     has_normals: bool,
+    /// Whether a colour has an alpha.
+    has_alpha: bool,
     material: String,
     started: bool,
 }
@@ -117,10 +122,11 @@ fn vec3(it: &mut std::str::SplitWhitespace, line: usize) -> Result<[f32; 3]> {
     Ok([x, -z, y])
 }
 
-/// The colour behind a position: three numbers, or four with the opacity. A single one is a weight.
-fn colour(it: std::str::SplitWhitespace) -> Option<[f32; 4]> {
+/// The colour behind a position: three numbers, or four with the opacity (and whether it is there). A single one is
+/// a weight.
+fn colour(it: std::str::SplitWhitespace) -> Option<([f32; 4], bool)> {
     let c: Vec<f32> = it.map_while(|s| s.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
-    (c.len() >= 3).then(|| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)])
+    (c.len() >= 3).then(|| ([c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)], c.len() > 3))
 }
 
 /// A texture coordinate, `v` flipped.
@@ -154,6 +160,7 @@ impl ObjReader {
             current: 0,
             has_uv: false,
             has_normals: false,
+            has_alpha: false,
             material: String::from("default"),
             started: false,
         }
@@ -172,7 +179,9 @@ impl ObjReader {
         match kind {
             "v" => {
                 self.v.push(vec3(&mut it, line)?);
-                self.colours.push(colour(it));
+                let colour = colour(it);
+                self.has_alpha |= colour.is_some_and(|(_, alpha)| alpha);
+                self.colours.push(colour.map(|(c, _)| c));
             }
             "vt" => self.vt.push(uv(&mut it, line)?),
             "vn" => self.vn.push(vec3(&mut it, line)?),
@@ -253,6 +262,7 @@ impl ObjReader {
         }
         let has_colours = self.colours.iter().any(Option::is_some);
         for m in &mut self.meshes {
+            m.no_alpha = has_colours && !self.has_alpha;
             if !has_colours {
                 m.colors.clear();
             }
@@ -660,7 +670,7 @@ impl Target {
 #[derive(Debug, Clone, Default)]
 pub struct Known {
     /// The picture is the one the game has already: a shader that shows it keeps it as it is.
-    pub unchanged: HashSet<String>,
+    pub unchanged: HashMap<String, Arc<Picture>>,
     /// There is only a colour. Programs write one for every material: one an export named after a shader
     /// keeps that shader's looks.
     pub colour_only: HashSet<String>,
@@ -847,17 +857,25 @@ impl<'a> Fitter<'a> {
                 if explicit.is_some_and(|s| !t.shaders.contains(&s)) && !unusable.contains(&m.material) {
                     unusable.push(m.material.clone());
                 }
-                let shader = explicit
-                    .filter(|s| t.shaders.contains(s))
+                // The chosen shader comes before the one an export named the material after, not before a plain `#n`.
+                let by_number = m.material.trim().starts_with('#');
+                let said = explicit.filter(|s| t.shaders.contains(s));
+                let shader = said
+                    .filter(|_| by_number)
                     .or(shader_opt.filter(|s| t.shaders.contains(s)))
+                    .or(said)
                     .or_else(|| shader_named(&t.infos, &m.material, texture.as_ref().map(|t| t.name.as_str())))
                     .filter(|s| t.shaders.contains(s))
                     .unwrap_or_else(|| *t.shaders.get(i).unwrap_or(&last));
                 let known = &self.known;
-                let kept = (known.unchanged.contains(&m.material)
+                let kept = (known.unchanged.contains_key(&m.material)
                     && texture.as_ref().is_some_and(|x| t.shows(shader, &x.name)))
-                    || (known.colour_only.contains(&m.material) && explicit.is_some() && !m.material.starts_with('#'));
-                let texture = texture.filter(|_| !kept);
+                    || (known.colour_only.contains(&m.material) && explicit == Some(shader) && !by_number);
+                let texture = texture.filter(|_| !kept).and_then(|blank| match known.unchanged.get(&m.material) {
+                    // This shader shows another picture: it needs the real one.
+                    Some(picture) => picture.texture().ok(),
+                    None => Some(blank),
+                });
                 let (texture, kept) = fit_texture(&t.infos, shader, texture);
                 if kept {
                     t.textures_kept.push(m.material.clone());
@@ -1192,6 +1210,7 @@ fn without_triangles(m: ObjMesh, drop: impl Fn(u16) -> bool) -> ObjMesh {
         material: m.material,
         part_names: m.part_names,
         skin: m.skin.without_vertices(),
+        no_alpha: m.no_alpha,
         ..Default::default()
     };
     let mut map: HashMap<u32, u32> = HashMap::new();

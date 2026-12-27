@@ -116,6 +116,11 @@ impl<'a> Buffers<'a> {
         Ok((0..count).map(|i| std::array::from_fn(|k| v.float(i, k))).collect())
     }
 
+    /// Whether a colour accessor has the fourth number.
+    pub(super) fn has_alpha(&self, accessor: usize) -> Result<bool> {
+        Ok(item(self.doc, "accessors", accessor)?["type"] != "VEC3")
+    }
+
     /// Colours of three or four numbers; without the fourth they are opaque.
     pub(super) fn colours(&self, accessor: usize, count: usize) -> Result<Vec<[f32; 4]>> {
         if item(self.doc, "accessors", accessor)?["type"] == "VEC3" {

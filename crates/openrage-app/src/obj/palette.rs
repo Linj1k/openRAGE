@@ -36,6 +36,32 @@ pub(super) fn restore(
     Ok(())
 }
 
+/// Gives vertices whose file has colours without alpha (most programs write `v x y z r g b`) the alpha of the
+/// original's nearest ones: decals and glass fade by it.
+pub(super) fn keep_alpha(levels: &mut [Vec<ObjMesh>], original: &Resource, vpath: &str) -> anyhow::Result<()> {
+    if levels.iter().flatten().any(|m| m.no_alpha) {
+        let near = Near::new(own_vertices(original, vpath)?.into_iter().map(|(_, vertex)| vertex));
+        if let Some(near) = near {
+            levels.iter_mut().flatten().filter(|m| m.no_alpha).for_each(|m| take_alpha(m, &near));
+        }
+    }
+    Ok(())
+}
+
+fn take_alpha(mesh: &mut ObjMesh, original: &Near<Look>) {
+    for i in 0..mesh.colors.len() {
+        mesh.colors[i][3] = most_like(mesh, i, original).colour[3];
+    }
+}
+
+/// Of the original's vertices at the place of vertex `i`, the one most like it; else the nearest.
+fn most_like(mesh: &ObjMesh, i: usize, original: &Near<Look>) -> Look {
+    let (position, normal, uv) = (mesh.positions[i], mesh.normals.get(i), mesh.uvs.get(i));
+    let other = |l: &Look| normal.map_or(0.0, |n| apart(n, &l.normal)) + uv.map_or(0.0, |t| apart(t, &l.uv));
+    let here = original.at(position).min_by(|a, b| other(a).total_cmp(&other(b)));
+    here.unwrap_or_else(|| original.nearest(position))
+}
+
 /// The colour of a vertex of the original, and what tells it from the others at its place.
 #[derive(Clone, Copy)]
 struct Look {
@@ -63,10 +89,7 @@ fn colour(mesh: &mut ObjMesh, rows: &[u8], original: impl Iterator<Item = ([f32;
     let row = f32::from(rows.first().copied().unwrap_or(0)) / 255.0;
     let of = |i: usize| {
         let Some(near) = (if first[i] { &of_rows } else { &all }) else { return [1.0, 1.0, row, 1.0] };
-        let (position, normal, uv) = (mesh.positions[i], mesh.normals.get(i), mesh.uvs.get(i));
-        let other = |l: &Look| normal.map_or(0.0, |n| apart(n, &l.normal)) + uv.map_or(0.0, |t| apart(t, &l.uv));
-        let here = near.at(position).min_by(|a, b| other(a).total_cmp(&other(b)));
-        here.unwrap_or_else(|| near.nearest(position)).colour
+        most_like(mesh, i, near).colour
     };
     let mut colours: Vec<[f32; 4]> = (0..mesh.positions.len()).map(of).collect();
     colours.iter_mut().zip(&mesh.colors).for_each(|(c, own)| c[3] = own[3]);

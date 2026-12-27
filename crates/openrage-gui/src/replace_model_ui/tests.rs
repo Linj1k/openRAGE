@@ -25,6 +25,17 @@ fn the_options_are_those_the_file_has() {
 }
 
 #[test]
+fn a_description_is_the_whole_dictionary() {
+    let mut c = Choice::new("x.rpf/a.ydd".into(), true);
+    (c.drawables, c.drawable) = (vec!["a".into(), "b".into()], 1);
+    assert_eq!(c.one_drawable(Path::new("a.glb")), Some("b"));
+    assert_eq!(c.one_drawable(Path::new("a.ydd.xml")), None);
+    c.drawables.truncate(1);
+    c.drawable = 0;
+    assert_eq!(c.one_drawable(Path::new("a.glb")), None);
+}
+
+#[test]
 fn an_export_brings_its_levels_and_collision() {
     let dir = Scratch::new("replace-model-siblings");
     for name in ["a.obj", "a_lod1.obj", "a_lod2.obj", "a_collision.obj"] {

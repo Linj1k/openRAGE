@@ -135,6 +135,8 @@ struct Primitive {
     normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
+    /// The colours have no alpha.
+    no_alpha: bool,
     /// Indices into the skin's joints.
     skin: Vec<Blend>,
     indices: Vec<u32>,
@@ -162,7 +164,8 @@ impl<'a> Reader<'a> {
                 None => None,
             };
             for primitive in list(mesh, "primitives") {
-                let Some(p) = self.primitive(primitive, skin.as_ref())? else { continue };
+                let uvs = pictures::Placing::of(self.doc, index(&primitive["material"])?)?;
+                let Some(p) = self.primitive(primitive, skin.as_ref(), &uvs)? else { continue };
                 let material = match index(&primitive["material"])? {
                     Some(m) => self.names.get(m).with_context(|| format!("the file has no material {m}"))?.clone(),
                     None => "default".to_owned(),
@@ -178,7 +181,7 @@ impl<'a> Reader<'a> {
         self.placed.get(part).or_else(|| self.placed.get(super::without_copy_number(part)))
     }
 
-    fn primitive(&mut self, p: &Value, skin: Option<&Joints>) -> Result<Option<Primitive>> {
+    fn primitive(&mut self, p: &Value, skin: Option<&Joints>, uvs: &pictures::Placing) -> Result<Option<Primitive>> {
         let mode = index(&p["mode"])?.unwrap_or(4);
         if mode < 4 {
             self.note("points and lines are left out".to_owned());
@@ -188,16 +191,19 @@ impl<'a> Reader<'a> {
         let attributes = &p["attributes"];
         let Some(at) = index(&attributes["POSITION"])? else { return Ok(None) };
         let count = self.buffers.count(at)?;
-        self.vertices += count;
+        self.vertices = self.vertices.saturating_add(count);
         ensure!(self.vertices <= MAX_VERTICES, "the scene has more than {MAX_VERTICES} vertices");
         let mut out = Primitive { positions: self.buffers.floats::<3>(at, count)?, ..Default::default() };
         if let Some(a) = index(&attributes["NORMAL"])? {
             out.normals = self.buffers.floats::<3>(a, count)?;
         }
-        if let Some(a) = index(&attributes["TEXCOORD_0"])? {
+        // A set the mesh lacks is a mistake of the file's: the first one is the best guess.
+        let set = index(&attributes[format!("TEXCOORD_{}", uvs.set)])?;
+        if let Some(a) = set.map_or_else(|| index(&attributes["TEXCOORD_0"]), |a| Ok(Some(a)))? {
             out.uvs = self.buffers.floats::<2>(a, count)?;
+            uvs.apply(&mut out.uvs);
         }
-        out.colors = self.colours(attributes, count)?;
+        (out.colors, out.no_alpha) = self.colours(attributes, count)?;
         if let Some(joints) = skin {
             out.skin = self.weights(attributes, count, joints.names.len())?;
         }
@@ -217,15 +223,15 @@ impl<'a> Reader<'a> {
 
     /// The game's own vertex colours, before those that are only for viewers. Blender writes the ones of an
     /// OpenRAGE export as its second set, after a plain white one: the first set with a colour in it counts.
-    fn colours(&self, attributes: &Value, count: usize) -> Result<Vec<[f32; 4]>> {
+    fn colours(&self, attributes: &Value, count: usize) -> Result<(Vec<[f32; 4]>, bool)> {
         if let Some(a) = index(&attributes[rage_formats::gltf::VERTEX_DATA])? {
-            return self.buffers.colours(a, count);
+            return Ok((self.buffers.colours(a, count)?, !self.buffers.has_alpha(a)?));
         }
-        let mut first = Vec::new();
+        let mut first = (Vec::new(), false);
         for set in 0..4 {
             let Some(a) = index(&attributes[format!("COLOR_{set}")])? else { break };
-            let colours = self.buffers.colours(a, count)?;
-            if colours.iter().any(|c| *c != [1.0; 4]) {
+            let colours = (self.buffers.colours(a, count)?, !self.buffers.has_alpha(a)?);
+            if colours.0.iter().any(|c| *c != [1.0; 4]) {
                 return Ok(colours);
             }
             first = colours;
@@ -280,10 +286,15 @@ impl<'a> Reader<'a> {
         let part = super::part_index(mesh, part) as u16;
         mesh.normals.extend(if p.normals.is_empty() { smooth(&p.positions, &p.indices) } else { p.normals });
         fill(&mut mesh.uvs, p.uvs, (base, count), [0.0; 2]);
+        if !p.colors.is_empty() {
+            mesh.no_alpha = p.no_alpha && (mesh.colors.is_empty() || mesh.no_alpha);
+        }
         fill(&mut mesh.colors, p.colors, (base, count), [1.0; 4]);
         let names = skin.map_or(&[][..], |s| &s.names);
         let to: Vec<u16> = names.iter().map(|n| joint_index(&mut mesh.skin.joints, n)).collect();
-        let bound = p.skin.into_iter().map(|b| Blend { bones: b.bones.map(|j| to[usize::from(j)]), ..b }).collect();
+        // A skin without joints binds nothing.
+        let of = |j: u16| to.get(usize::from(j)).copied().unwrap_or(0);
+        let bound = p.skin.into_iter().map(|b| Blend { bones: b.bones.map(of), ..b }).collect();
         fill(&mut mesh.skin.vertices, bound, (base, count), Blend::default());
         mesh.positions.extend(p.positions);
         mesh.parts.extend(std::iter::repeat_n(part, count));

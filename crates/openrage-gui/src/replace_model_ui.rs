@@ -76,6 +76,12 @@ impl Choice {
         self.levels.truncate(MAX_FURTHER_LODS);
     }
 
+    /// The drawable the model goes to, where there are several. An XML description is the whole dictionary.
+    fn one_drawable(&self, file: &Path) -> Option<&str> {
+        let one = self.drawables.len() > 1 && !replace::is_drawable_xml(file);
+        self.drawables.get(self.drawable).map(String::as_str).filter(|_| one)
+    }
+
     /// Makes the new file and puts it into the game: what was done, the warnings, and whether an archive was
     /// copied for it.
     fn run(&self, game_dir: &Path, keys: Option<Arc<GtaVKeys>>, donor: &str) -> anyhow::Result<Outcome> {
@@ -88,7 +94,7 @@ impl Choice {
             lods: &self.levels,
             textures: self.textures && !self.rdr2,
             shader: None,
-            drawable: self.drawables.get(self.drawable).map(String::as_str).filter(|_| self.drawables.len() > 1),
+            drawable: self.one_drawable(file),
             collision: self.collision.as_deref(),
             donor: Some(donor.trim()).filter(|d| !d.is_empty()),
             from_original: self.from_original,
@@ -324,7 +330,10 @@ fn start(ui: &AppWindow) {
     set_busy(ui, true, format!("Writing into the {} folder…", write_folder()));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let result = choice.run(&game, keys, &donor);
+        // A panic must not leave the program busy for good.
+        let run = std::panic::AssertUnwindSafe(|| choice.run(&game, keys, &donor));
+        let result = std::panic::catch_unwind(run)
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the replacement stopped unexpectedly (see the log)")));
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, String::new());
             finish(&ui, &choice, result);
@@ -388,8 +397,8 @@ fn export_obj_into(ui: &AppWindow, vpath: String, name: String, dir: PathBuf) ->
     let game = game?;
     mods_ui::start_export(ui, mods_ui::main_only(), move || {
         let stem = name.split('.').next().unwrap_or(&name);
-        let result =
-            openrage_app::obj::export::export(&game, keys, &vpath, stem).and_then(|made| Ok((made.save(&dir)?, made)));
+        let result = openrage_app::obj::export::export(&game, keys, &vpath, stem)
+            .and_then(|made| Ok((made.save_beside(&dir)?, made)));
         match result {
             Ok((main, made)) => {
                 let mut said = format!(

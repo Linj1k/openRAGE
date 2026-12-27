@@ -38,6 +38,26 @@ pub struct Exported {
 }
 
 impl Exported {
+    /// Like [`Self::save`], but keeps files that are there: when one of another content has the name of one of
+    /// these (another export's, or one that was edited), all go into a new folder in `dir`.
+    pub fn save_beside(&self, dir: &Path) -> Result<PathBuf> {
+        let stem = self.files.first().map_or("model", |(n, _)| n.split('.').next().unwrap_or(n));
+        let folders = (1u32..).map(|n| if n == 1 { stem.to_owned() } else { format!("{stem}_{n}") });
+        let mut places = std::iter::once(dir.to_owned()).chain(folders.map(|f| dir.join(f)));
+        let free = places.find(|p| self.fits(p)).context("no free folder")?;
+        self.save(&free)
+    }
+
+    /// Whether no other file would be overwritten in `dir`.
+    fn fits(&self, dir: &Path) -> bool {
+        let is_free = |(name, data): &(String, Vec<u8>)| {
+            let path = dir.join(name);
+            // A link that leads nowhere counts as a file.
+            path.symlink_metadata().is_err() || std::fs::read(&path).is_ok_and(|old| old == *data)
+        };
+        (dir.is_dir() || dir.symlink_metadata().is_err()) && self.files.iter().all(is_free)
+    }
+
     /// Writes the files into `dir`; gives the path of the main one.
     pub fn save(&self, dir: &Path) -> Result<PathBuf> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
