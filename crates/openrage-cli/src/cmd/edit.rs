@@ -294,7 +294,8 @@ pub(crate) fn cmd_edit(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let started = Instant::now();
-    if openrage_app::gta6::install::is_gta6(game_dir) {
+    let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
+    if gta6 {
         eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
     }
     let in_game = note_write_target(game_dir);

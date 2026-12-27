@@ -79,7 +79,8 @@ openrage replace-model <path> model.obj --mods
 - glTF files may use separate buffers and pictures next to them, but no
   compressed geometry (Draco, meshopt); morph targets and animations are not read.
 
-This works for GTA V, GTA IV and Red Dead Redemption 2, not for GTA VI.
+This works for GTA V, GTA IV and Red Dead Redemption 2. Of GTA VI's models only the
+vertices can be moved ([more](format-support-gta6.md)).
 
 ## Measured
 

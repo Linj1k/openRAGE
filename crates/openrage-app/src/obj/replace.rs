@@ -1,7 +1,7 @@
 //! Replacing a model or collision of the game with one from a model file (OBJ, glTF) or an XML description:
 //! what the command line and the window share. Nothing is written here: a [`Replacement`] has the new files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -256,7 +256,9 @@ fn read_input(r: &Request, original: &Resource, encode: bool, out: &mut Replacem
             pictures.entry(material).or_insert(p);
         });
     }
-    super::palette::keep_alpha(&mut input.levels, original, r.vpath)?;
+    if let Err(e) = super::palette::keep_alpha(&mut input.levels, original, r.vpath) {
+        out.warnings.push(format!("the file's colours have no alpha, and the original's cannot be read: {e:#}"));
+    }
     let Some(model) = &input.loaded else {
         return encode_all(input, pictures, encode);
     };
