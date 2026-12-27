@@ -111,6 +111,16 @@ fn show(file: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Runs the lines that are not empty or comments; a report for each.
+fn run_script(y: &mut Ypt, lines: &[String]) -> Result<Vec<String>> {
+    let mut reports = Vec::new();
+    for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let report = run_line(y, line).map_err(|e| anyhow::anyhow!("{line}: {e}"))?;
+        reports.push(format!("{line}: {report}"));
+    }
+    Ok(reports)
+}
+
 /// Whether both paths lead to the same file, however they are written.
 fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
@@ -145,12 +155,7 @@ fn apply(file: &Path, out: &Path, script: Option<&Path>, op: &[String], no_oodle
     }
     let (data, res) = load(file)?;
     let mut y = Ypt::new(&res)?;
-    let lines = script_lines(script, op)?;
-    let mut reports = Vec::new();
-    for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        let report = run_line(&mut y, line).map_err(|e| anyhow::anyhow!("{line}: {e}"))?;
-        reports.push(format!("{line}: {report}"));
-    }
+    let reports = run_script(&mut y, &script_lines(script, op)?)?;
     let file_out = packed(&data, &y, no_oodle)?;
     std::fs::write(out, &file_out)?;
     // printed after the file is written: a closed pipe ends the program
