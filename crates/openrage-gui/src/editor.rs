@@ -47,7 +47,7 @@ pub struct Document {
     /// navigation meshes) shown as text: its original bytes.
     /// Saving converts the text back; unchanged lines keep their bytes.
     pub text_form: Option<Vec<u8>>,
-    /// Metadata of Red Dead Redemption 2 or GTA VI shown as XML: its original bytes.
+    /// Binary metadata shown as XML that can be put back: the file it came from.
     pub metadata: Option<Original>,
     /// Other ways to show the same file, (label, text), the first shown first;
     /// empty for one way only. The window offers a choice between them.
@@ -111,9 +111,8 @@ impl Document {
     /// A read-only view of text converted from a binary file (e.g. metadata as XML).
     pub fn converted(vpath: String, text: String, format: &str) -> Self {
         let name = format!("{} (XML)", vpath.rsplit('/').next().unwrap_or(&vpath));
-        let locked_reason = format!(
-            "Converted from {format} for viewing; it cannot be saved back yet. Use Export XML… to keep a copy."
-        );
+        let locked_reason =
+            format!("Converted from {format} for viewing; it cannot be saved back. Use Export to XML… to keep a copy.");
         Self {
             vpath,
             name,
@@ -189,8 +188,7 @@ impl Document {
         Self::from_table(vpath.to_owned(), Kind::Yldb, &data).map_err(anyhow::Error::msg)
     }
 
-    /// Metadata of Red Dead Redemption 2 or GTA VI as editable XML; saving
-    /// puts it back into `original`, the file it came from.
+    /// Binary metadata as editable XML; saving puts it back into `original`, the file it came from.
     pub fn metadata(vpath: String, text: String, format: &str, original: Original) -> Self {
         Self { locked_reason: String::new(), metadata: Some(original), ..Self::converted(vpath, text, format) }
     }
@@ -256,7 +254,7 @@ impl Document {
         if let Some(original) = &self.metadata {
             let xml = String::from_utf8_lossy(&bytes);
             let new = match original {
-                Original::Rdr2(file) => openrage_app::rdr2::metadata::from_xml(file, &xml),
+                Original::File(file) => file.with_xml(&xml),
                 Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
             };
             return new.map_err(|e| format!("{e:#}"));
@@ -285,7 +283,9 @@ impl Document {
 
 /// The metadata file that edited XML is put back into, by the game whose format it has.
 pub enum Original {
-    Rdr2(Vec<u8>),
+    /// Of GTA V or Red Dead Redemption 2, written anew.
+    File(openrage_app::metadata::Original),
+    /// Of GTA VI, whose values are changed in place.
     Gta6(Vec<u8>),
 }
 

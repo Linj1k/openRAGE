@@ -376,17 +376,15 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     });
 }
 
-/// Whether the converted XML can be written back into its file: the metadata of
-/// Red Dead Redemption 2, when all of it could be read, and GTA VI's, whose
-/// values are changed in place.
+/// Whether the converted XML can be written back into its file: the metadata of GTA V and
+/// Red Dead Redemption 2, when all of it could be read, and GTA VI's, whose values are
+/// changed in place.
 fn can_write_back(vpath: &str, xml: &Xml) -> bool {
     use openrage_app::metadata::Encoding;
     if crate::is_gta6() {
         return xml.encoding != Encoding::Text && gta6_can_edit(vpath);
     }
-    matches!(xml.encoding, Encoding::Meta | Encoding::Pso)
-        && xml.errors.is_empty()
-        && crate::current_game(&["rdr2"]) == Some(openrage_app::batch::Game::Rdr2)
+    matches!(xml.encoding, Encoding::Meta | Encoding::Pso) && xml.errors.is_empty() && crate::metadata_game().is_some()
 }
 
 /// Whether the values of this GTA VI metadata file can be changed.
@@ -403,12 +401,15 @@ pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::edit
     if !can_write_back(&vpath, &xml) {
         return Ok(Document::converted(vpath, xml.text, format));
     }
-    let original = if crate::is_gta6() {
-        Original::Gta6(crate::read_gta6_file(&vpath)?)
-    } else {
-        Original::Rdr2(crate::read_rdr2_file(&vpath)?)
-    };
-    Ok(Document::metadata(vpath, xml.text, format, original))
+    if crate::is_gta6() {
+        let original = Original::Gta6(crate::read_gta6_file(&vpath)?);
+        return Ok(Document::metadata(vpath, xml.text, format, original));
+    }
+    let original = crate::read_metadata(&vpath)?;
+    if !original.is_writable() {
+        return Ok(Document::converted(vpath, xml.text, format));
+    }
+    Ok(Document::metadata(vpath, xml.text, format, Original::File(original)))
 }
 
 /// Opens the XML as text: edited as the file itself if `plain`, else as a converted document.

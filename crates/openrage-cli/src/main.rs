@@ -398,7 +398,8 @@ fn run() -> Result<()> {
         }
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
-            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => bail!("--replace works for GTA IV's sounds"),
+            Game::Gta5(_) => cmd_replace_sounds(&game_dir, &path, &replace, save.as_deref(), keys),
+            Game::Rdr2 | Game::Gta6 => bail!("--replace works for the sounds of GTA IV and GTA V"),
         },
         Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
@@ -432,6 +433,7 @@ fn run() -> Result<()> {
         Command::Mods { export: Some(out), .. } => cmd_export_gta6_mods(&game_dir, &out),
         Command::Mods { install: Some(pack), .. } => cmd_install_gta6_mods(&game_dir, &pack),
         Command::Mods { changes, deep, .. } => cmd_mods(&game_dir, changes, deep, keys),
+        Command::Defragment { archives } => cmd_defragment(&game_dir, &archives, keys),
         Command::Repack { archive, out, sets, removes } => cmd_repack(&game_dir, &archive, &out, &sets, &removes, keys),
         Command::Search { query, limit, lang } => {
             let lang = match lang.as_deref() {
