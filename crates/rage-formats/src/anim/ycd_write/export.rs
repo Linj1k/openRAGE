@@ -119,7 +119,9 @@ fn track_xml(out: &mut String, format: u8, values: &[[f32; 4]], single: bool) ->
     };
     out.push_str("<Item>\n<Channels>\n");
     let constant = values.iter().all(|v| v[..components] == values[0][..components]);
-    if single {
+    // A track can be one static float in every block and still differ from
+    // block to block: then it needs its frames.
+    if single && constant {
         static_channel(out, 2, values[0]);
     } else if constant && format != 3 {
         static_channel(out, format, values[0]);
@@ -218,4 +220,20 @@ pub(super) fn check_round_trip(res: &Resource) -> Result<(), ResourceError> {
     }
     let after = targets(&written)?;
     targets(res)?.iter().try_for_each(|t| check_frames(res, t, &written, &after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::track_xml;
+
+    #[test]
+    fn a_single_float_that_differs_between_blocks_keeps_its_frames() {
+        let xml = |values: &[[f32; 4]]| {
+            let mut out = String::new();
+            track_xml(&mut out, 2, values, true).unwrap();
+            out
+        };
+        assert!(xml(&[[0.5, 0.0, 0.0, 1.0]; 2]).contains("StaticFloat"));
+        assert!(xml(&[[0.5, 0.0, 0.0, 1.0], [0.25, 0.0, 0.0, 1.0]]).contains("QuantizeFloat"));
+    }
 }
