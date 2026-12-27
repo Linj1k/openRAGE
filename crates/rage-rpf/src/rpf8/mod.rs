@@ -828,6 +828,11 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
     })
 }
 
+/// [`parse_resource_file`], under the name the readers of `stream` folders use.
+pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
+    parse_resource_file(file)
+}
+
 /// Bits 8-12 of the info word: the compression id minus one.
 fn compressor(info: u32) -> u32 {
     info >> 8 & 0x1F
