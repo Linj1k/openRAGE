@@ -789,7 +789,7 @@ pub fn resource_file_flags(file: &[u8]) -> Option<u64> {
 /// `file` is not an `RSC8` file or its pages are in Oodle blocks already.
 pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
     const BLOCK: usize = 0x40000;
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC || has_oodle_pages(file) {
+    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC || has_packed_pages(file) {
         return None;
     }
     let info = u32::from_le_bytes(file[4..8].try_into().ok()?);
@@ -811,20 +811,22 @@ pub fn has_oodle_pages(file: &[u8]) -> bool {
     stream_header(file).is_some_and(|(info, _)| info >> 8 & 0x1F == 1)
 }
 
-/// Reads a resource saved as a file of its own (`RSC8` header, uncompressed
-/// pages as [`Rpf8::resource_file`] writes them, or Oodle pages), e.g. a
-/// replacement in LML's replace folder.
+/// Reads a resource saved as a file of its own (`RSC8` header): uncompressed
+/// pages as [`Rpf8::resource_file`] writes them or Oodle pages (e.g. a
+/// replacement in LML's replace folder), or deflated pages, as the game's
+/// streaming folders have them (the version is then the first byte of the info
+/// word). A file that does not inflate is read as stored, as other tools write
+/// them without the "none" marker.
 pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC {
-        return None;
+    let (_, flags) = stream_header(file)?;
+    if let Some(res) = deflated_resource(file) {
+        return Some(res);
     }
-    let flags = u64::from_le_bytes(file[8..16].try_into().ok()?);
     let virtual_len = (flags & 0xFFFF_FFF0) as usize;
     let physical_len = (flags >> 32 & 0xFFFF_FFF0) as usize;
     let version = ((flags as u32 & 0xF) << 4) | ((flags >> 32) as u32 & 0xF);
     let unpacked;
-    // Compression id 2 is Oodle, as in the game's own files. Anything else is read as stored:
-    // files without the "none" marker exist.
+    // Compression id 2 is Oodle, as in the game's own files. Anything else is read as stored.
     let pages: &[u8] = if has_oodle_pages(file) {
         let len = virtual_len.checked_add(physical_len).filter(|&n| n <= crate::MAX_UNPACKED as usize)?;
         unpacked = oodle_decode(&file[16..], len).ok()?;
@@ -862,20 +864,17 @@ pub fn resource_file_with_pages(file: &[u8], res: &rage_resource::Resource) -> O
     Some(out)
 }
 
-/// Reads a resource saved as a file of its own: like [`parse_resource_file`], and also the
-/// files whose pages are deflated, as the game's streaming folders have them (the version
-/// is then the first byte of the info word). A file that does not inflate is read as stored,
-/// as other tools write them without the marker of [`stream_file`].
-pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
-    let (info, flags) = stream_header(file)?;
-    if info >> 8 & 0x1F == 0x1F {
-        return parse_resource_file(file);
-    }
-    inflated_file(file, info, flags).or_else(|| parse_resource_file(file))
+/// Whether the pages of the file are compressed (Oodle or deflate).
+pub fn has_packed_pages(file: &[u8]) -> bool {
+    has_oodle_pages(file) || deflated_resource(file).is_some()
 }
 
-/// The resource of a file whose pages are deflated.
-fn inflated_file(file: &[u8], info: u32, flags: u64) -> Option<rage_resource::Resource> {
+/// The resource of a file whose pages are deflated; `None` for any other file.
+fn deflated_resource(file: &[u8]) -> Option<rage_resource::Resource> {
+    let (info, flags) = stream_header(file)?;
+    if info >> 8 & 0x1F != 0 {
+        return None;
+    }
     let pages = inflate_pages(&file[16..])?;
     let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
     let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
@@ -941,17 +940,17 @@ mod tests {
         let system: Vec<u8> = (0..5008u32).map(|i| (i % 7) as u8).collect();
         let res = rage_resource::Resource { version: 3, system: system.clone(), graphics: Vec::new() };
         for deflate in [false, true] {
-            let read = parse_stream_file(&stream_file(&res, deflate).unwrap()).unwrap();
+            let read = parse_resource_file(&stream_file(&res, deflate).unwrap()).unwrap();
             assert_eq!(read.version, 3, "{deflate}");
             assert!(read.system == system && read.graphics.is_empty(), "{deflate}");
         }
         assert!(stream_file(&res, true).unwrap().len() < 2000);
-        assert!(parse_stream_file(b"RSC8").is_none());
+        assert!(parse_resource_file(b"RSC8").is_none());
         // Stored, but without the marker: it does not inflate, so it is read as stored.
         let mut plain = stream_file(&res, false).unwrap();
         plain[5] = 3;
         plain[6] = 0;
-        let read = parse_stream_file(&plain).unwrap();
+        let read = parse_resource_file(&plain).unwrap();
         assert!(read.version == 3 && read.system == system);
         let with_graphics = rage_resource::Resource { graphics: vec![0; 16], ..res };
         assert!(stream_file(&with_graphics, true).is_err());

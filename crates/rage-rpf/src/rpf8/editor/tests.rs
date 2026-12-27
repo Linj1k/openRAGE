@@ -165,6 +165,10 @@ fn oodle_pages_are_stored_unpacked() {
     assert!(packed.len() > plain.len());
     let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
     ed.set("textures/t.ytd", packed).unwrap();
+    // A deflated file, as in a `stream` folder, is unpacked the same way.
+    let deflated = crate::rpf8::stream_file(&crate::rpf8::parse_resource_file(&plain).unwrap(), true).unwrap();
+    assert!(deflated.len() < plain.len() && crate::rpf8::has_packed_pages(&deflated));
+    ed.set("textures/d.ytd", deflated).unwrap();
     // Pages that do not unpack are refused, and nothing is added for them.
     let mut damaged = crate::rpf8::oodle_stored_resource_file(&plain).unwrap();
     damaged.truncate(0x100);
@@ -178,6 +182,10 @@ fn oodle_pages_are_stored_unpacked() {
     assert_eq!((res.system.len(), res.graphics.len()), (virt, phys));
     assert_eq!([res.system, res.graphics].concat(), pages, "no `CC 06` block headers in the pages");
     assert_eq!(rpf.resource_file(e).unwrap(), plain, "exported as the uncompressed file");
+    let d = &rpf.entries().unwrap()[rpf.find("textures/d.ytd").unwrap()];
+    assert!(d.is_resource);
+    let res = rpf.read_resource(d).unwrap();
+    assert_eq!([res.system, res.graphics].concat(), pages, "stored unpacked");
     std::fs::remove_dir_all(dir).ok();
 }
 
