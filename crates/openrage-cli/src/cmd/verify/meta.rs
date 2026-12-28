@@ -161,7 +161,7 @@ fn rbf_round_trip(data: &[u8]) -> Result<bool> {
     let Some(at) = xml.find(" value=\"0x").map(|i| i + 10) else { return Ok(false) };
     let digit = if &xml[at + 1..at + 2] == "7" { "8" } else { "7" };
     let changed = format!("{}{digit}{}", &xml[..at + 1], &xml[at + 2..]);
-    if rbf::to_xml(&rbf::from_xml(data, &changed)?)?.0 != changed {
+    if rbf::to_xml(&openrage_app::metadata::with_xml(data, &changed)?)?.0 != changed {
         bail!("a changed number does not read back");
     }
     Ok(true)

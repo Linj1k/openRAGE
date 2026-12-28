@@ -163,7 +163,7 @@ search grid is refused.
 
 **Animations.** An animation takes new frames, more or fewer of them, for the tracks (bones) it has; a clip takes new
 start, end and speed. Animations have no name in the file and go by their hash. New clips, animations and tracks are
-refused, and so is an animation that does not fit into the pages the file can still get: in 311 of the 24,945
+refused, and so is an animation that does not fit into the pages the file can still get: in 307 of the 24,941
 files of the Legacy edition there is no room for even their first animation written anew. A full file gets a
 larger memory page, of up to 512 KB: that size is common in the game's other resources, but its own clip
 dictionaries stop at 256 KB, and this was not tried in the game. A clip's tags and properties are not in the
