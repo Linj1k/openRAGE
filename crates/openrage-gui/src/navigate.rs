@@ -185,20 +185,29 @@ fn hand_not_found(
 }
 
 /// [`navigate`] on the UI thread, for code that reads the new listing right
-/// away (after writing into an archive, after undo).
-pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) {
+/// away (after writing into an archive, after undo). False when the place cannot be shown.
+pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) -> bool {
     if navigate_special(ui, path, record) {
-        return;
+        return true;
     }
     let Some((dir, keys, overlay)) = with_app(|a| {
         // Drops the result of a navigation still running.
         a.navigate_generation.fetch_add(1, Ordering::Relaxed);
         a.game_dir.clone().map(|d| (d, a.keys.clone(), a.overlay))
     }) else {
-        return;
+        return false;
     };
     let result = browser::list(&dir, path, keys.clone(), overlay);
-    show_listing(ui, result, &dir, keys, overlay, record);
+    show_listing(ui, result, &dir, keys, overlay, record)
+}
+
+/// Shows `path` again, or the nearest folder above it that is still there.
+pub(crate) fn navigate_nearest(ui: &AppWindow, path: &str) {
+    let mut target = path.to_owned();
+    while !navigate_now(ui, &target, false) {
+        let Some(parent) = browser::parent(&target) else { break };
+        target = parent;
+    }
 }
 
 /// Search results, changes and history are not folders; true when `path` was one.

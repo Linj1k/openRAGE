@@ -2,6 +2,7 @@
 
 pub mod asi;
 pub mod defragment;
+pub mod disk;
 pub mod dlc_pack;
 pub mod install;
 pub mod journal;

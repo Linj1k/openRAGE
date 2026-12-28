@@ -528,15 +528,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.
-            let mut target = current.clone();
-            loop {
-                navigate_now(&ui, &target, false);
-                let ok = with_app(|a| a.listing.as_ref().is_some_and(|l| l.vpath.eq_ignore_ascii_case(&target)));
-                match browser::parent(&target) {
-                    Some(p) if !ok => target = p,
-                    _ => break,
-                }
-            }
+            navigate_nearest(&ui, &current);
             refresh_undo(&ui);
             sound_window::reload();
             ui.set_status(msg.into());
