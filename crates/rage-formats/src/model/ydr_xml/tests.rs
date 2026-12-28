@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawable::{Gen, parse_ydr_rdr2, read_drawable_gen};
+use crate::drawable::{Gen, parse_fragment_rdr2, parse_ydr_rdr2, read_drawable_gen};
 use rage_core::hash::joaat;
 use rage_resource::Resource;
 
@@ -80,7 +80,7 @@ fn parses_shaders_levels_and_vertices() {
             buffer: 0,
             offset: 16,
             length: 16,
-            values: [0.3, 0.4, 24.0, 25.0]
+            values: vec![0.3, 0.4, 24.0, 25.0]
         }
     );
     let g = &d.lods[0][0].geometries[1];
@@ -202,10 +202,18 @@ fn packs_constants_past_the_first_256_bytes() {
 }
 
 #[test]
+fn refuses_lights() {
+    let xml = |lights: &str| one_level().replace("</RDR2Drawable>", &format!("{lights}</RDR2Drawable>"));
+    let error = parse_ydr_xml(&xml("<Lights><Item /></Lights>")).unwrap_err();
+    assert!(error.contains("CExtensionDefLightEffect"), "{error}");
+    assert!(parse_ydr_xml(&xml("<Lights />")).unwrap().ignored.is_empty());
+}
+
+#[test]
 fn says_what_the_xml_has_that_is_not_written() {
-    let xml = one_level().replace("</RDR2Drawable>", "<Lights /><Bounds type=\"Box\" /></RDR2Drawable>");
+    let xml = one_level().replace("</RDR2Drawable>", "<Joints /></RDR2Drawable>");
     let d = parse_ydr_xml(&xml).unwrap();
-    assert_eq!(d.ignored, ["Lights", "Bounds"]);
+    assert_eq!(d.ignored, ["Joints"]);
     assert!(parse_ydr_xml(&one_level()).unwrap().ignored.is_empty());
 }
 
@@ -400,4 +408,303 @@ fn the_inverse_bind_matrix_undoes_the_scale_of_the_parents() {
     // The tip sits at (1, 2, 3 + 2 × 1) and is twice as large as in its own space.
     assert_eq!([value(0x00), value(0x14), value(0x28)], [0.5; 3]);
     assert_eq!([value(0x30), value(0x34), value(0x38)], [-0.5, -1.0, -2.5]);
+}
+
+/// A `.yft` whose drawable is the one `xml` describes.
+fn fragment_template(xml: &str) -> Resource {
+    let mut out = Out::new();
+    let root = out.add(&[0u8; 0x100]);
+    let drawable = write_drawable(&mut out, &parse_ydr_xml(xml).unwrap()).unwrap();
+    let pages = out.add(&[0u8; 0x30]);
+    out.patch(root + 0x08, &pages.to_le_bytes());
+    out.patch(root + 0x20, &drawable.to_le_bytes());
+    let mut res = out.finish();
+    res.version = crate::ydr_write::VERSION_YFT_RDR2;
+    res
+}
+
+fn fragment_xml(drawable: &str) -> String {
+    let inner = drawable.split_once("<RDR2Drawable version=\"1\">").unwrap().1;
+    let inner = inner.strip_suffix("</RDR2Drawable>").unwrap();
+    format!("<RDR2Fragment version=\"0\"><Name>f</Name><Drawable>{inner}</Drawable><PhysicsLODGroup /></RDR2Fragment>")
+}
+
+#[test]
+fn puts_the_drawable_of_a_fragment_xml_into_a_template() {
+    let skeleton = |xml: String| xml.replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>"));
+    let template = fragment_template(&skeleton(one_level()));
+    let single = document(&level("LodHigh", &geometry(0, 5.0))).replace("test_prop", "other");
+    let d = parse_yft_xml(&fragment_xml(&single)).unwrap();
+    assert!(d.ignored.iter().any(|n| n == "PhysicsLODGroup"), "{:?}", d.ignored);
+    // What the template keeps is reported when the XML lists it.
+    let own = single.replace("</RDR2Drawable>", "<Bounds type=\"Composite\" /></RDR2Drawable>");
+    let own = own.replace("<ShaderGroup>", "<ShaderGroup><TextureDictionary />");
+    let listed = own.replace(
+        "<TextureDictionary />",
+        "<TextureDictionary><Textures><Item><Name>a</Name></Item></Textures></TextureDictionary>",
+    );
+    let own = parse_yft_xml(&fragment_xml(&listed)).unwrap();
+    assert!(own.collision.is_none());
+    for name in ["Bounds", "ShaderGroup/TextureDictionary"] {
+        assert!(own.ignored.iter().any(|n| n == name), "{name}: {:?}", own.ignored);
+    }
+
+    let res = replace_yft_rdr2(&template, &d).unwrap();
+    assert_eq!(res.version, 186);
+    let read = parse_fragment_rdr2(&res).unwrap().drawable;
+    assert_eq!((read.meshes.len(), read.meshes[0].positions[0]), (1, [0.0, 0.0, 5.0]));
+    assert_eq!(read.skeleton.unwrap().bones.len(), 2);
+    // The drawable stays where it was, with its own pages info and name.
+    let at = res.u64(Resource::ROOT + 0x20).unwrap();
+    let before = template.u64(Resource::ROOT + 0x20).unwrap();
+    assert_eq!(at, before);
+    for field in [0x08, 0x18, 0xA8] {
+        assert_eq!(res.u64(at + field).unwrap(), template.u64(at + field).unwrap(), "{field:#x}");
+    }
+}
+
+#[test]
+fn keeps_the_textures_embedded_in_a_fragment_template() {
+    let mut template = fragment_template(&one_level());
+    // A dictionary with one texture, as far as the writer reads it.
+    let at = template.u64(Resource::ROOT + 0x20).unwrap();
+    let group = template.u64(at + 0x10).unwrap();
+    let mut end = Resource::ROOT + template.system.len() as u64;
+    let mut add = |data: &[u8]| {
+        let at = end;
+        template.system.extend_from_slice(data);
+        template.system.resize(template.system.len().next_multiple_of(16), 0);
+        end = Resource::ROOT + template.system.len() as u64;
+        at
+    };
+    let name = add(b"My_Tex_AB\0");
+    let mut texture = [0u8; 0x40];
+    texture[0x28..0x30].copy_from_slice(&name.to_le_bytes());
+    let texture = add(&texture);
+    let list = add(&texture.to_le_bytes());
+    let mut dictionary = [0u8; 0x40];
+    dictionary[0x30..0x38].copy_from_slice(&list.to_le_bytes());
+    dictionary[0x38] = 1;
+    let dictionary = add(&dictionary);
+    let slot = (group + 0x08 - Resource::ROOT) as usize;
+    template.system[slot..slot + 8].copy_from_slice(&dictionary.to_le_bytes());
+
+    let res = replace_yft_rdr2(&template, &parse_ydr_xml(&one_level()).unwrap()).unwrap();
+    let group = res.u64(at + 0x10).unwrap();
+    assert_eq!(res.u64(group + 0x08).unwrap(), dictionary);
+    let shader = res.u64(res.u64(group + 0x10).unwrap()).unwrap();
+    let slots = res.u64(shader + 0x10).unwrap();
+    assert_eq!(res.u64(slots).unwrap(), texture);
+}
+
+#[test]
+fn refuses_what_a_fragment_cannot_take() {
+    let template = fragment_template(&one_level());
+    let drawable = parse_ydr_xml(&one_level()).unwrap();
+    assert!(replace_yft_rdr2(&build_ydr_rdr2(&drawable).unwrap(), &drawable).is_err());
+    let mut skinned = drawable.clone();
+    skinned.lods[0][0].bones = vec![1];
+    assert!(replace_yft_rdr2(&template, &skinned).is_err());
+    let with_bones = parse_ydr_xml(&one_level().replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>")));
+    assert!(replace_yft_rdr2(&template, &with_bones.unwrap()).is_err());
+    let mut moved = drawable.clone();
+    moved.lods[0][0].bone = 1;
+    assert!(replace_yft_rdr2(&template, &moved).is_err());
+    assert!(parse_yft_xml(&one_level()).is_err());
+}
+
+#[test]
+fn reads_the_very_low_level_under_both_names() {
+    for tag in ["LodVeryLow", "LodVlow"] {
+        let levels = level("LodHigh", &geometry(0, 0.0)) + &level(tag, &geometry(0, 3.0));
+        let d = parse_ydr_xml(&document(&levels)).unwrap();
+        assert_eq!(d.lods[3].len(), 1, "{tag}");
+        assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    }
+}
+
+fn texture(name: &str) -> crate::texture::Texture {
+    crate::texture::Texture {
+        name: name.into(),
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        format: crate::texture::Format::BC1_UNORM,
+        dimension: crate::texture::Dimension::Texture2D,
+        usage: 0,
+        data: vec![0x5A; 8],
+    }
+}
+
+fn with_dictionary() -> String {
+    one_level().replace(
+        "<ShaderGroup><Shaders>",
+        "<ShaderGroup><TextureDictionary><Textures><Item><Name>MY_tex_ab</Name><Flags value=\"402685954\" /></Item></Textures></TextureDictionary><Shaders>",
+    )
+}
+
+#[test]
+fn embeds_the_textures_and_points_the_shaders_at_them() {
+    let mut d = parse_ydr_xml(&with_dictionary()).unwrap();
+    assert_eq!(d.embedded, ["MY_tex_ab"]);
+    assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    d.textures = vec![texture("MY_tex_ab")];
+    let r = build_ydr_rdr2(&d).unwrap();
+    assert!(!r.graphics.is_empty());
+    let read = parse_ydr_rdr2(&r).unwrap();
+    let dictionary = read.textures.expect("embedded dictionary");
+    assert_eq!(dictionary.textures, [texture("MY_tex_ab")]);
+    // Both shaders' first slot is the dictionary's structure, not a reference of their own.
+    let group = r.u64(Resource::ROOT + 0x10).unwrap();
+    let list = r.u64(r.u64(group + 0x08).unwrap() + 0x30).unwrap();
+    let structure = r.u64(list).unwrap();
+    let shaders = r.u64(group + 0x10).unwrap();
+    for i in 0..2 {
+        let slots = r.u64(r.u64(shaders + i * 8).unwrap() + 0x10).unwrap();
+        assert_eq!(r.u64(slots).unwrap(), structure);
+    }
+    // Root: one page of each segment.
+    let pages = r.u64(Resource::ROOT + 0x08).unwrap();
+    assert_eq!(r.bytes(pages + 8, 2).unwrap(), [1, 1]);
+}
+
+#[test]
+fn a_listed_texture_needs_its_pixels_and_a_name() {
+    let d = parse_ydr_xml(&with_dictionary()).unwrap();
+    let error = build_ydr_rdr2(&d).err().expect("no pixels").to_string();
+    assert!(error.contains("has no pixels"), "{error}");
+    assert!(parse_ydr_xml(&with_dictionary().replace("<Name>MY_tex_ab</Name>", "")).is_err());
+}
+
+#[test]
+fn a_dictionary_embeds_each_drawables_textures() {
+    let mut drawable = parse_ydr_xml(&with_dictionary()).unwrap();
+    drawable.textures = vec![texture("MY_tex_ab")];
+    let entries = [crate::ydr_xml::Entry { hash: 1, drawable }];
+    let r = crate::ydr_xml::build_ydd_rdr2(&entries).unwrap();
+    assert!(!r.graphics.is_empty());
+    let pages = r.u64(Resource::ROOT + 0x08).unwrap();
+    assert_eq!(r.bytes(pages + 8, 2).unwrap(), [1, 1]);
+    let read = crate::drawable::parse_ydd_rdr2(&r).unwrap();
+    assert_eq!(read[0].1.textures.as_ref().unwrap().textures, [texture("MY_tex_ab")]);
+}
+
+#[test]
+fn embeds_the_collision_of_the_bounds_element() {
+    let bounds = r#"<Bounds type="Composite"><Bounds><Item type="Box">
+<BoxMin x="-1" y="-1" z="0" /><BoxMax x="1" y="1" z="2" /><Margin value="0.02" />
+<TypeFlags>CF_MAP_TYPE_MOVER</TypeFlags></Item></Bounds></Bounds>"#;
+    let xml = one_level().replace("</RDR2Drawable>", &format!("{bounds}</RDR2Drawable>"));
+    let d = parse_ydr_xml(&xml).unwrap();
+    assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    let res = build_ydr_rdr2(&d).unwrap();
+    let composite = res.u64(Resource::ROOT + 0xB8).unwrap();
+    assert_eq!(res.u8(composite + 0x10).unwrap(), 6);
+    assert_eq!(res.u16(composite + 0x9A).unwrap(), 1);
+    let child = res.u64(res.u64(composite + 0x70).unwrap()).unwrap();
+    assert_eq!(res.u8(child + 0x10).unwrap(), 3);
+    let without = build_ydr_rdr2(&parse_ydr_xml(&one_level()).unwrap()).unwrap();
+    assert_eq!(without.u64(Resource::ROOT + 0xB8).unwrap(), 0);
+    let bad = xml.replace("type=\"Box\"", "type=\"Disc\"");
+    assert!(build_ydr_rdr2(&parse_ydr_xml(&bad).unwrap()).err().unwrap().to_string().contains("Disc"));
+}
+
+/// What the writer builds from `xml`, checked to survive the trip through XML.
+fn round_trip(xml: &str) -> Resource {
+    let built = build_ydr_rdr2(&parse_ydr_xml(xml).unwrap()).unwrap();
+    check_ydr_xml(&built).unwrap();
+    built
+}
+
+fn skinned(model: &str, index: u32) -> String {
+    let geometry = format!(
+        "<Item><ShaderID value=\"0\" /><VertexLayout><Semantics>PWI</Semantics><Formats>356</Formats></VertexLayout>\
+         <Vertices>\n0 0 0 255 0 0 0 {index} 0 0 0\n1 0 0 255 0 0 0 0 0 0 0\n0 1 0 255 0 0 0 0 0 0 0\n</Vertices>\
+         <Indices>0 1 2</Indices></Item>"
+    );
+    document(&format!(
+        "<LodHigh><Models><Item><HasSkin value=\"True\" />{model}<Geometries>{geometry}</Geometries></Item></Models></LodHigh>"
+    ))
+}
+
+#[test]
+fn a_drawable_and_a_dictionary_come_back_from_their_xml() {
+    round_trip(&one_level());
+    let drawable = parse_ydr_xml(&one_level()).unwrap();
+    let entry = Entry { hash: joaat("test_prop"), drawable };
+    check_ydd_xml(&build_ydd_rdr2(&[entry]).unwrap()).unwrap();
+}
+
+#[test]
+fn reads_the_second_colour_of_a_shader_that_starts_one_slot_later() {
+    let xml = one_level()
+        .replacen("<ShaderID value=\"0\" />", "<ShaderID value=\"0\" /><ColourSemantic value=\"1\" />", 1)
+        .replacen("PNXCT", "PNCCT", 1)
+        .replacen("39952", "39552", 1)
+        .replace("1 0 0 1\t255 128 0 255\t0 0", "1 2 3 4\t255 128 0 255\t0 0");
+    let xml = xml.replacen("1 0 0 1\t255 128 0 255\t1 0", "1 2 3 4\t255 128 0 255\t1 0", 1).replacen(
+        "1 0 0 1\t255 128 0 255\t0 1",
+        "1 2 3 4\t255 128 0 255\t0 1",
+        1,
+    );
+    let built = round_trip(&xml);
+    let read = read_drawable(&built, Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].colour_semantic, 1);
+}
+
+#[test]
+fn reads_the_sampler_numbers_of_a_shader_without_slots() {
+    let xml = one_level()
+        .replace("<Item type=\"Texture\" name=\"diffusetex\" index=\"0\" texture=\"my_tex_ab\" />", "")
+        .replace("<Item type=\"Texture\" name=\"bumptex\" index=\"1\" />", "");
+    let mut built = round_trip(&xml);
+    let shader = built.u64(built.u64(built.u64(Resource::ROOT + 0x10).unwrap() + 0x10).unwrap()).unwrap();
+    let at = (shader - Resource::ROOT) as usize;
+    // The game's own such shaders name no place for slots.
+    built.system[at + 0x10..at + 0x20].fill(0);
+    let read = read_drawable(&built, Resource::ROOT).unwrap();
+    assert_eq!(read.shaders[0].params, parse_ydr_xml(&xml).unwrap().shaders[0].params);
+}
+
+#[test]
+fn keeps_skinned_models_without_a_bone_list_and_the_index_of_no_bone() {
+    let built = round_trip(&skinned("<BonesCount value=\"14\" />", 9));
+    let model = &read_drawable(&built, Resource::ROOT).unwrap().lods[0][0];
+    assert_eq!((model.unlisted_bones, model.bones.len()), (14, 0));
+    round_trip(&skinned("<BoneMapping>5 6</BoneMapping>", 255));
+    // Game clothes have indices past their list too.
+    round_trip(&skinned("<BoneMapping>5 6</BoneMapping>", 53));
+}
+
+#[test]
+fn keeps_the_weights_of_a_model_that_is_not_skinned() {
+    // Game cloth has them.
+    let cloth = skinned("", 3).replace("<HasSkin value=\"True\" />", "");
+    let read = read_drawable(&round_trip(&cloth), Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].layout.len(), 3);
+}
+
+#[test]
+fn keeps_half_floats_binormals_and_a_third_colour() {
+    let vertex = |x: u8| format!("{x} 0 0\t0.5 -0.25 1 2\t1 0 0 1\t1 2 3 4\t5 6 7 8\t9 10 11 12\t0.75 -2\n");
+    let geometry = format!(
+        "<Item><ShaderID value=\"0\" /><VertexLayout><Semantics>PXBCCCT</Semantics><Formats>3845557</Formats></VertexLayout>\
+         <Vertices>\n{}{}{}</Vertices><Indices>0 1 2</Indices></Item>",
+        vertex(0),
+        vertex(1),
+        vertex(2),
+    );
+    let xml =
+        document(&format!("<LodHigh><Models><Item><Geometries>{geometry}</Geometries></Item></Models></LodHigh>"));
+    let original = parse_ydr_xml(&xml).unwrap();
+    let read = read_drawable(&round_trip(&xml), Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].values, original.lods[0][0].geometries[0].values);
+}
+
+#[test]
+fn a_name_loses_the_characters_xml_cannot_hold() {
+    let mut drawable = parse_ydr_xml(&one_level()).unwrap();
+    drawable.name = "a\u{1f}b".into();
+    assert_eq!(parse_ydr_xml(&ydr_xml(&drawable, &[])).unwrap().name, "ab");
 }

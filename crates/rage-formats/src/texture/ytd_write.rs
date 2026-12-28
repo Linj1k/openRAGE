@@ -284,11 +284,16 @@ pub(crate) fn write_fields(layout: Layout, t: &mut [u8], tex: &Texture, is_new: 
                 .ok_or_else(|| bad(format!("{}: {} is not available in GTA V Legacy", tex.name, tex.format.name())))?;
             let slice = tex.level_size(0).unwrap_or(0);
             let stride = (slice / tex.height.max(1) as usize) as u16;
+            // Some render targets of the game have the stride of an uncompressed picture: it stays with the shape.
+            let shape = |t: &[u8]| (t[0x50..0x56].to_vec(), t[0x58..0x5C].to_vec());
+            let before = shape(t);
             t[0x50..0x52].copy_from_slice(&(tex.width as u16).to_le_bytes());
             t[0x52..0x54].copy_from_slice(&(tex.height as u16).to_le_bytes());
             t[0x54..0x56].copy_from_slice(&(tex.depth as u16).to_le_bytes());
-            t[0x56..0x58].copy_from_slice(&stride.to_le_bytes());
             t[0x58..0x5C].copy_from_slice(&code.to_le_bytes());
+            if is_new || shape(t) != before {
+                t[0x56..0x58].copy_from_slice(&stride.to_le_bytes());
+            }
             t[0x5D] = tex.levels as u8;
         }
         Layout::Rdr2 => return Err(bad("Red Dead Redemption 2 dictionaries are written by ytd_rdr2")),
@@ -332,6 +337,33 @@ fn gen9_block_count(t: &Texture) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stride_of_its_own_stays_while_the_shape_does() {
+        let texture = |size: u32| Texture {
+            name: "script_rt".into(),
+            width: size,
+            height: size,
+            depth: 1,
+            levels: 1,
+            format: Format::BC1_UNORM,
+            dimension: crate::texture::Dimension::Texture2D,
+            usage: 0,
+            data: Vec::new(),
+        };
+        let stride = |t: &[u8]| u16::from_le_bytes([t[0x56], t[0x57]]);
+        let mut t = vec![0u8; Layout::Legacy.texture_size()];
+        write_fields(Layout::Legacy, &mut t, &texture(64), false).unwrap();
+        assert_eq!(stride(&t), 32);
+        t[0x56..0x58].copy_from_slice(&256u16.to_le_bytes());
+        write_fields(Layout::Legacy, &mut t, &texture(64), false).unwrap();
+        assert_eq!(stride(&t), 256);
+        write_fields(Layout::Legacy, &mut t, &texture(128), false).unwrap();
+        assert_eq!(stride(&t), 64);
+        t[0x56..0x58].copy_from_slice(&256u16.to_le_bytes());
+        write_fields(Layout::Legacy, &mut t, &texture(128), true).unwrap();
+        assert_eq!(stride(&t), 64, "a new texture does not take the stride of its template");
+    }
 
     #[test]
     fn block_counts_match_the_game() {

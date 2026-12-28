@@ -288,7 +288,8 @@ fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resour
     let loose = Path::new(template);
     if loose.is_file() {
         let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
-        return rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"));
+        return rage_rpf::rpf8::parse_resource_file(&file)
+            .with_context(|| format!("{template} is not a resource file"));
     }
     Ok(openrage_app::obj::replace::source(game_dir, None, template, false)?.resource)
 }
@@ -310,7 +311,7 @@ pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &P
     let (edit, stem) = ycd_edit(xml, out)?;
     let written = rage_formats::ycd_write::write_rdr2(&ycd_template(game_dir, template)?, &edit)?;
     let data = rage_rpf::rpf8::stream_file(&written, deflate)?;
-    let back = rage_rpf::rpf8::parse_stream_file(&data).context("the written file does not read back")?;
+    let back = rage_rpf::rpf8::parse_resource_file(&data).context("the written file does not read back")?;
     let dict = rage_formats::clip::parse_ycd(&back).context("the written file does not read back")?;
     fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
     outln!("Wrote {} ({}), dictionary {stem}", out.display(), human(data.len() as u64));
@@ -431,6 +432,25 @@ fn scan_models(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
+
+/// Exports a model as XML and builds it again from it.
+fn scan_model_xml(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    use rage_formats::ydr_xml::{check_ydd_xml, check_ydr_xml, check_yft_xml};
+    let check = match e.ext_id {
+        2 => check_ydr_xml,
+        3 => check_yft_xml,
+        4 => check_ydd_xml,
+        _ => return,
+    };
+    if !e.is_resource {
+        return;
+    }
+    match rpf.read_resource(e).map_err(|err| err.to_string()).and_then(|res| check(&res)) {
+        Ok(_) => t.textures += 1,
+        Err(err) => t.fail(at, err),
+    }
+}
+
 /// Reads a collision file (.ybn); with --list, each file gets a line with its bounds and triangles.
 fn scan_collisions(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, (list, rebuild): (bool, bool)) {
     if !(e.ext_id == 6 && e.is_resource) {
@@ -552,7 +572,8 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
     } else if checks.meta {
         scan_meta_file(rpf, e, checks.rebuild, at, t);
     } else if checks.models {
-        scan_models(rpf, e, at, t);
+        let scan = if checks.rebuild { scan_model_xml } else { scan_models };
+        scan(rpf, e, at, t);
     } else if checks.texts {
         scan_texts(rpf, e, checks.rebuild, at, t);
     } else if checks.textures {
@@ -685,6 +706,15 @@ impl Totals {
     }
 }
 
+fn print_model_summary(t: &Totals, rebuild: bool) {
+    let Totals { textures, triangles, parts, cloths, .. } = *t;
+    if rebuild {
+        outln!("\n{textures} models written from their XML and read back the same");
+    } else {
+        outln!("\n{textures} models parsed ({triangles} triangles; fragments: {parts} parts, {cloths} cloths)");
+    }
+}
+
 /// The line that says what the selected checks found.
 fn print_check_summary(t: &Totals, checks: Checks) {
     let Totals { textures, triangles, identical, unreadable, parts, cloths, .. } = *t;
@@ -705,7 +735,7 @@ fn print_check_summary(t: &Totals, checks: Checks) {
         );
     }
     if checks.models {
-        outln!("\n{textures} models parsed ({triangles} triangles; fragments: {parts} parts, {cloths} cloths)");
+        print_model_summary(t, checks.rebuild);
     }
     if checks.texts {
         outln!("\n{textures} text tables read ({triangles} strings)");
@@ -739,8 +769,8 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.collisions && checks.rebuild {
         outln!(
-            "\n{textures} collision files checked: {identical} written anew from their own triangles and read back \
-             the same, {unreadable} skipped (no triangle mesh, primitives, or too many triangles or vertices)"
+            "\n{textures} collision files checked: every one went to XML and back; {identical} also written anew from their own \
+             triangles, {unreadable} of those skipped (no triangle mesh, primitives, or too many triangles or vertices)"
         );
     } else if checks.collisions {
         outln!("\n{textures} collision files read ({triangles} triangles, {parts} bounds, {cloths} primitives)");

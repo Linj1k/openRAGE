@@ -139,6 +139,14 @@ pub fn source(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, origina
     }
 }
 
+/// Like [`source`], but a file outside the game too, if there is one at `path`.
+pub fn source_or_loose(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, path: &str, original: bool) -> Result<Source> {
+    if Path::new(path).is_file() {
+        return loose_source(path.to_owned(), Path::new(path));
+    }
+    source(game_dir, keys, path, original)
+}
+
 fn is_file(node: &Node) -> bool {
     matches!(node, Node::ArchiveFile(..) | Node::Gta4File(..) | Node::Rpf8File(..) | Node::PlainFile(_))
 }

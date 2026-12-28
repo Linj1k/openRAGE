@@ -166,9 +166,13 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) or clip dictionary (.ycd) to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), or a Red Dead
+    /// Redemption 2 collision or model (.ybn, .ydr, .ydd, .yft) to XML.
+    ///
+    /// What reads the XML back: `replace-model` for collisions and models; for the others `import-xml` (GTA V) and
+    /// `--set` (Red Dead Redemption 2), or `ycd-write` for a clip dictionary as a file of its own.
     Xml {
-        /// Virtual path of the file.
+        /// Virtual path of the file; for a clip dictionary, or a Red Dead Redemption 2 collision or model, also a file on disk.
         path: String,
         /// Write the XML to this file instead of printing it.
         #[arg(short, long)]
@@ -201,9 +205,9 @@ pub(crate) enum Command {
     },
     /// RDR2: write XML (as `xml` prints it, edited) as a file of its own, for a resource's
     /// `stream` folder: a .ymap or .ytyp, or a `_manifest.ymf`. The structures come from template
-    /// files, the game's own or yours (a .ytyp with rooms and portals, say): for a .ymap or .ytyp
-    /// the first is the base and the others add the structures it lacks; for a PSO file there is
-    /// one, a stock `_manifest.ymf` (names in it are written as hashes).
+    /// files, the game's own or yours (a .ytyp with rooms and portals, say): the first is the base and
+    /// the others add the structures it lacks. A PSO file takes PSO templates, such as stock
+    /// `_manifest.ymf` files (names in it are written as hashes).
     XmlWrite {
         /// The XML file.
         xml: PathBuf,
@@ -219,7 +223,7 @@ pub(crate) enum Command {
         stored: bool,
     },
     /// RDR2: write a clip dictionary (.ycd) with new animations, for a resource's `stream`
-    /// folder. The XML (`RDR2ClipDictionary`, as animation exporters write it) gives the
+    /// folder. The XML (`RDR2ClipDictionary`, as `openrage xml` and animation exporters write it) gives the
     /// dictionary's name, the clip's name and timing and the frames of the animations; everything
     /// else comes from the template, whose animations must have the same names and track lists.
     YcdWrite {
@@ -368,7 +372,7 @@ pub(crate) enum Command {
         #[arg(long, group = "rebuildable")]
         textures: bool,
         /// Instead of only reading files, parse every model (.ydr, .yft, .ydd).
-        #[arg(long)]
+        #[arg(long, group = "rebuildable")]
         models: bool,
         /// Instead of only reading files, read every text table (.yldb) and count its strings.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models"])]
@@ -388,7 +392,9 @@ pub(crate) enum Command {
         /// back the same.
         /// With --audio (Red Dead Redemption 2): write the plain sounds of every container anew, which must give the
         /// same file, and new audio for its first sound, which must change nothing else.
-        #[arg(long, requires = "rebuildable", conflicts_with = "models")]
+        /// With --models: export every drawable and dictionary (.ydr, .ydd) as XML, build it again
+        /// from that XML and check that it gives the same XML.
+        #[arg(long, requires = "rebuildable")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta"])]
@@ -493,8 +499,13 @@ pub(crate) enum Command {
     /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
     /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
-    /// also with skinned models (ped parts, clothing) and a skeleton of their own. The path only
-    /// names the file; nothing of the original is used.
+    /// also with skinned models (ped parts, clothing) and a skeleton of their own. Textures listed
+    /// in a TextureDictionary are embedded, read as DDS from the folder named like the XML
+    /// (`model.ydr.xml`: `model/`). The `Bounds` of a drawable is embedded as its collision
+    /// (composite, triangle mesh, box, sphere, capsule, cylinder). The path only names the file;
+    /// nothing of the original is used. A `.yft.xml` file (`RDR2Fragment`) is different: the path
+    /// is the fragment (in the game or a loose file) its drawable goes into, which keeps its
+    /// skeleton, physics, collision and textures.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
@@ -703,6 +714,33 @@ pub(crate) enum Command {
         #[arg(long)]
         linear: bool,
     },
+    /// Make a new Red Dead Redemption 2 texture dictionary (.ytd) from a folder of pictures and DDS files.
+    ///
+    /// Each file becomes a texture named after it (`rock_ab.png` makes `rock_ab`). Pictures are resized, given mip
+    /// levels and compressed as for `textures --set`; a DDS file is used as it is. Names ending in `_nm`, `_n`,
+    /// `_ma` or `_mb` are stored as data (linear), all others as colour (sRGB). Needs no game.
+    NewYtd {
+        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read.
+        folder: PathBuf,
+        /// The dictionary to write (a resource file, e.g. for a stream folder).
+        #[arg(short, long, value_name = "FILE")]
+        out: PathBuf,
+        /// How pictures are stored: auto (BC1, or BC3 with transparency), bc1, bc3 (dxt5), bc4, bc5, bc7 or rgba.
+        #[arg(long, value_name = "FORMAT")]
+        format: Option<String>,
+        /// Resize every picture to WIDTHxHEIGHT. Default: the picture's own size.
+        #[arg(long, value_name = "WxH")]
+        size: Option<String>,
+        /// Mip levels of pictures. Default: all, down to 4 pixels.
+        #[arg(long, value_name = "N")]
+        mips: Option<u32>,
+        /// Store every picture as colour (sRGB), whatever its name.
+        #[arg(long, conflicts_with = "linear")]
+        srgb: bool,
+        /// Store every picture as data (linear), whatever its name.
+        #[arg(long)]
+        linear: bool,
+    },
     /// Build or update the search index (only changed archives are re-read).
     Index,
     /// Search the index: names, hashes (`0xB779A091`, decimal) and file contents.
@@ -762,6 +800,10 @@ pub(crate) enum Command {
     /// they are written where asked.
     #[command(subcommand)]
     Archive(ArchiveCommand),
+    /// Red Dead Redemption 2 particle files (.ypt): show them, export their values as text and apply edits
+    /// (values, names, copies of effects) to a loose file. Needs no game folder.
+    #[command(subcommand)]
+    Ypt(YptCommand),
     /// GTA V DLC packs of your own: `dlc.rpf` with setup2.xml and content.xml,
     /// added to dlclist.xml so the game loads it.
     #[command(subcommand)]
@@ -825,6 +867,28 @@ pub(crate) enum Command {
         /// Inner path to remove.
         #[arg(long = "remove")]
         removes: Vec<String>,
+    },
+    /// Show the texture dictionaries an archetype takes its textures from: the one its .ytyp names
+    /// and the ones above it, each with its file (builds the world cache on first use).
+    ///
+    /// Red Dead Redemption 2 manifests list them for terrain, LOD and area models: a prop's chain is the one dictionary.
+    Archetype {
+        /// Name of the archetype (a model's name, as a .ytyp lists it; `hash_XXXXXXXX` for one named by its hash).
+        name: String,
+    },
+    /// Extract every copy of a file, from the base game and from each update or DLC pack, to one
+    /// folder for each copy named after the archive it comes from (needs the search index).
+    ///
+    /// NAME is the whole file name, as `ytyp` files and `.ytd` dictionaries are asked for (`p_barrel.ytd`):
+    /// not a part of it, not a path. What was extracted is listed with the archive of each copy.
+    Copies {
+        name: String,
+        /// Folder to extract into (one subfolder for each copy).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Convert as `extract --as` does (default: as they are).
+        #[arg(long = "as", default_value = "raw")]
+        format: String,
     },
     /// Search all archives of the game for entries whose name contains PATTERN.
     Find {
@@ -1076,4 +1140,32 @@ pub(crate) struct PackageArgs {
     /// A PNG shown with the package.
     #[arg(long, value_name = "PNG")]
     pub(crate) icon: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum YptCommand {
+    /// Effects, events and the rules they use.
+    Show { file: PathBuf },
+    /// Every keyframe list as an editable `set` line (see `apply`).
+    Export { file: PathBuf },
+    /// Apply edits and write a new file next to the original (the original is never touched). Lines are:
+    /// `set emitter|particle RULE class:m_propKFP[#N]=VALUES` (`1,0,0,1`, a curve `0:..;1:..`, or `*=` to multiply),
+    /// `rename OLD NEW` (no longer than OLD), `asset NEW`, `clone emitter|particle SRC NEW`,
+    /// `clone effect SRC NEW [EVENT:EMITTER:PARTICLE ...]`, `remove RULE ptxu_Class`, `shader RULE NAME v,v,v,v`,
+    /// `technique RULE NAME`, `texture NAME`.
+    Apply {
+        file: PathBuf,
+        /// The file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// A text file with one line per edit (`#` starts a comment).
+        #[arg(long)]
+        script: Option<PathBuf>,
+        /// One edit line; can be repeated.
+        #[arg(long)]
+        op: Vec<String>,
+        /// Write the pages uncompressed instead of in Oodle "stored" blocks.
+        #[arg(long)]
+        no_oodle: bool,
+    },
 }

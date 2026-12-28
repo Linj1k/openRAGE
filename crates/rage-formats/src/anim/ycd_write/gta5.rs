@@ -85,7 +85,8 @@ fn clip_of(res: &Resource, clip: u64, targets: &[Target]) -> Result<NewClip, Res
                 start: float(at)?,
                 end: float(at + 4)?,
                 rate: float(at + 8)?,
-                keep_remap: true,
+                // (A field of Red Dead Redemption 2 only.)
+                keep_remap: false,
             })
         })
         .collect::<Result<Vec<_>, ResourceError>>()?;
@@ -107,7 +108,7 @@ pub fn to_xml(res: &Resource) -> Result<String, ResourceError> {
         }
     }
     let animations = targets.iter().map(|t| frames(res, t)).collect::<Result<Vec<_>, _>>()?;
-    xml_write::dictionary(ROOT, &clips, &animations)
+    export::dictionary(ROOT, None, &clips, &animations)
 }
 
 /// The clip each of `new` is meant for: the one of its name; several of one name in their order.

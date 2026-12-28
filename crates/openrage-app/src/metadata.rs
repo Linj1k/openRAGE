@@ -61,21 +61,22 @@ pub struct Xml {
 
 /// Converts the bytes of a metadata file (as stored in the archive: RSC7, PSO or text; RDR2: RSC8).
 pub fn from_bytes(data: &[u8]) -> Result<Xml> {
-    from_bytes_for(data, false)
+    from_bytes_for(data, false, None)
 }
 
 /// Like [`from_bytes`] for a file from Red Dead Redemption 2 (its PSO pointers differ).
 pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
-    from_bytes_for(data, true)
+    from_bytes_for(data, true, None)
 }
 
-fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
+/// `name` is the file's, for formats whose XML says it.
+fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if data.starts_with(b"RSC7") {
-        return from_meta_resource(&Resource::from_rsc7(data)?);
+        return from_meta_resource(&Resource::from_rsc7(data)?, name);
     }
     // Red Dead Redemption 2's resources as files of their own (in `lml/replace` or a `stream` folder).
-    if let Some(res) = rage_rpf::rpf8::parse_stream_file(data) {
-        return from_meta_resource(&res);
+    if let Some(res) = rage_rpf::rpf8::parse_resource_file(data) {
+        return from_meta_resource(&res, name);
     }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
     if !rdr2 && rage_formats::psin::is_psin(data) {
@@ -114,10 +115,16 @@ fn is_xml_text(data: &[u8]) -> bool {
     start.is_some_and(|s| data[s] == b'<')
 }
 
-/// Converts a resource that must be a meta resource.
-fn from_meta_resource(res: &Resource) -> Result<Xml> {
+/// The name of the file at `path` without folders and extension.
+fn stem(path: &str) -> &str {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// Converts a meta resource or a clip dictionary.
+fn from_meta_resource(res: &Resource, name: Option<&str>) -> Result<Xml> {
     if res.version == rage_formats::clip::RDR2_VERSION {
-        let text = ycd_write::to_xml(res)?;
+        let text = ycd_write::to_xml(res, name.map(stem))?;
         return Ok(Xml { text, encoding: Encoding::Meta, root: Some("RDR2ClipDictionary".into()), errors: Vec::new() });
     }
     if res.version == ycd_write::gta5::VERSION {
@@ -139,9 +146,13 @@ pub fn from_resource(res: &Resource) -> Result<Xml> {
 
 /// Converts a metadata file in an RDR2 archive (resource or PSO/RBF) to XML.
 pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
+    from_rpf8_named(rpf, i, None)
+}
+
+fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result<Xml> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     if entry.is_resource {
-        return from_meta_resource(&rpf.read_resource(entry)?);
+        return from_meta_resource(&rpf.read_resource(entry)?, name);
     }
     from_bytes_rdr2(&rpf.read(entry)?)
 }
@@ -364,10 +375,16 @@ impl Original {
     /// differ then (the game's tools lay some out in another way): what counts is what they say.
     pub fn edited(&self, xml: &str) -> Result<Option<Vec<u8>>> {
         let new = self.with_xml(xml)?;
-        let text = |data: &[u8]| from_bytes_for(data, self.rdr2).map(|x| x.text);
+        let text = |data: &[u8]| from_bytes_for(data, self.rdr2, None).map(|x| x.text);
         let same = new == self.data || text(&new)? == text(&self.data)?;
         Ok((!same).then_some(new))
     }
+}
+
+/// Reads a file that is in no game folder and converts it to XML.
+pub fn load_loose(path: &Path) -> Result<Xml> {
+    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    from_bytes_for(&data, false, path.file_name().and_then(|n| n.to_str()))
 }
 
 /// Reads a metadata file (mods included) and converts it to XML.
@@ -375,9 +392,11 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
     let data = match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
-        Node::PlainFile(p) if rage_mods::overlay::is_rdr2(game_dir) => return from_bytes_rdr2(&std::fs::read(p)?),
+        Node::PlainFile(p) if rage_mods::overlay::is_rdr2(game_dir) => {
+            return from_bytes_for(&std::fs::read(p)?, true, Some(vpath));
+        }
         Node::PlainFile(p) => std::fs::read(p)?,
-        Node::Rpf8File(rpf, i) => return from_rpf8(&rpf, i),
+        Node::Rpf8File(rpf, i) => return from_rpf8_named(&rpf, i, Some(vpath)),
         Node::Rpf9File(rpf, i) => return from_rpf9(&rpf, i),
         _ => bail!("{vpath} is not a file"),
     };

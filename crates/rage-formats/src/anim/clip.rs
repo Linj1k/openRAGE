@@ -534,6 +534,22 @@ impl BlockHeader {
 /// Decodes one sequence block (header at `ptr`).
 pub(crate) fn read_block(res: &Resource, ptr: u64, tracks: usize, layout: Layout) -> Result<Block, ResourceError> {
     let header = BlockHeader::read(res, ptr)?;
+    let (channels, params_end) = scan_block(res, ptr, &header, layout)?;
+    let data = res.bytes(ptr + 0x20, header.data_len)?;
+    if layout == Layout::GtaVi && !channels_fit(&channels, params_end, tracks, &header) {
+        return Err(bad("a block whose channels do not fit its tracks"));
+    }
+    let values = evaluate_block(channels.channels, data, tracks, &header);
+    Ok(Block { frames: header.frames, values })
+}
+
+/// The channels of a block, and where their parameters end.
+fn scan_block(
+    res: &Resource,
+    ptr: u64,
+    header: &BlockHeader,
+    layout: Layout,
+) -> Result<(ChannelScan, usize), ResourceError> {
     let data = res.bytes(ptr + 0x20, header.data_len)?;
     let list = header.frame_offset + header.frame_len * header.frames;
     let ctx = BlockCtx { data, list, frames: header.frames, layout };
@@ -548,11 +564,23 @@ pub(crate) fn read_block(res: &Resource, ptr: u64, tracks: usize, layout: Layout
         read_kind_channels(&ctx, &mut params, &mut scan, kind)?;
     }
 
-    if layout == Layout::GtaVi && !channels_fit(&scan, params.pos, tracks, &header) {
-        return Err(bad("a block whose channels do not fit its tracks"));
+    Ok((scan, params.pos))
+}
+
+/// The tracks (of `tracks`) that an RDR2 animation stores as one static float
+/// in every block, whatever their format.
+pub(crate) fn single_float_tracks(res: &Resource, animation: u64, tracks: usize) -> Result<Vec<usize>, ResourceError> {
+    let (list, count) = (res.u64(animation + 0x50)?, res.u16(animation + 0x58)?);
+    let mut single = vec![count > 0; tracks];
+    for i in 0..u64::from(count.min(4096)) {
+        let ptr = res.u64(list + i * 8)?;
+        let header = BlockHeader::read(res, ptr)?;
+        let slots = group(scan_block(res, ptr, &header, Layout::Rdr2)?.0.channels);
+        for (k, is) in single.iter_mut().enumerate() {
+            *is &= slots.get(k).is_some_and(|s| matches!(s.as_slice(), [Some(Channel::StaticFloat(_))]));
+        }
     }
-    let values = evaluate_block(scan.channels, data, tracks, &header);
-    Ok(Block { frames: header.frames, values })
+    Ok((0..tracks).filter(|&k| single[k]).collect())
 }
 
 /// The values of every track at every frame of a block.
@@ -1000,10 +1028,10 @@ pub const RDR2_VERSION: u32 = 58;
 
 /// Kind (at `0x20` of a clip) of an RDR2 clip that plays one animation; the
 /// others (`2`) have a list of parts.
-const RDR2_CLIP_SINGLE: u32 = 1;
+pub(crate) const RDR2_CLIP_SINGLE: u32 = 1;
 
 /// Size of a part of an RDR2 clip (layer list, count, capacity, duration).
-const RDR2_CLIP_PART: u64 = 0x18;
+pub(crate) const RDR2_CLIP_PART: u64 = 0x18;
 
 #[cfg(test)]
 mod tests {

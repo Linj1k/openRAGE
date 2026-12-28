@@ -13,7 +13,9 @@ use rage_rpf::vfs::Node;
 use crate::install::{Op, apply_at};
 use crate::rdr2;
 
+mod folder;
 pub mod particles;
+pub use folder::{NewDictionary, PICTURE_EXTENSIONS, new_rdr2_dictionary};
 
 /// Applies texture edits to the `.ytd` (GTA IV: `.wtd`) at `vpath` (as the
 /// game sees it, i.e. including mods) and writes the result into the mods

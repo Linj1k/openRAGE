@@ -110,7 +110,10 @@ fn read(file: &[u8]) -> (Resource, (u32, u32)) {
 fn its_own_xml_changes_nothing() {
     let (res, flags) = dictionary();
     let xml = to_xml(&res).unwrap();
-    assert!(xml.contains("<Name>hash_00000001</Name>") && xml.contains("<Name>wave</Name>"), "{xml}");
+    assert!(
+        xml.contains("<Name>pack:/hash_00000001.anim</Name>") && xml.contains("<Name>pack:/wave.clip</Name>"),
+        "{xml}"
+    );
     assert!(write(&res, flags, &parse_xml(&xml).unwrap()).unwrap().is_none());
     let checked = check(&res, flags).unwrap();
     assert_eq!((checked.animations, checked.all), (2, true));
@@ -175,7 +178,7 @@ fn what_does_not_fit_the_file_is_refused() {
     let (res, flags) = dictionary();
     let refused = |xml: &str| write(&res, flags, &parse_xml(xml).unwrap()).unwrap_err().to_string();
     let xml = to_xml(&res).unwrap();
-    assert!(refused(&xml.replace("<Name>wave</Name>", "<Name>other</Name>")).contains("no clip named other"));
+    assert!(refused(&xml.replace("wave.clip", "other.clip")).contains("no clip named other"));
     assert!(refused(&xml.replace("hash_00000002", "hash_00000005")).contains("hash_00000005"));
     assert!(refused(&xml.replacen("<TrackId value=\"33\" />", "<TrackId value=\"34\" />", 1)).contains("tracks"));
     assert!(parse_xml("<RDR2ClipDictionary />").is_err());

@@ -212,7 +212,7 @@ pub enum Dimension {
     Texture3D,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Texture {
     pub name: String,
     pub width: u32,

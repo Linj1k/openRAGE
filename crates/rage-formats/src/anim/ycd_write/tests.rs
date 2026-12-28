@@ -323,9 +323,9 @@ fn moving_dictionary() -> Resource {
 #[test]
 fn the_xml_written_is_read_again_and_changes_nothing() {
     let res = moving_dictionary();
-    let xml = to_xml(&res).unwrap();
-    assert!(xml.contains("<Name>body</Name>") && xml.contains("<Name>move</Name>"), "{xml}");
-    assert!(xml.contains("<Item type=\"StaticVector3\">") && xml.contains("<Item type=\"RawFloat\">"));
+    let xml = to_xml(&res, None).unwrap();
+    assert!(xml.contains("<Name>pack:/body.anim</Name>") && xml.contains("<Name>pack:/move.clip</Name>"), "{xml}");
+    assert!(xml.contains("<Item type=\"StaticVector3\">") && xml.contains("<Item type=\"QuantizeFloat\">"));
     let same = write_rdr2(&res, &parse_xml(&xml).unwrap()).unwrap();
     assert!(same.system == res.system);
     assert_eq!(check_rewrite(&res).unwrap(), 1);
@@ -336,10 +336,52 @@ fn changed_xml_changes_the_frames() {
     let res = moving_dictionary();
     let position = animations_of(&res).unwrap()[0].values[1][0];
     let value = |x: f32| format!("<Value x=\"{x}\" y=\"{}\" z=\"{}\" />", position[1], position[2]);
-    let xml = to_xml(&res).unwrap();
+    let xml = to_xml(&res, None).unwrap();
     assert!(xml.contains(&value(position[0])), "{xml}");
     let changed = xml.replacen(&value(position[0]), &value(7.5), 1);
     let new = write_rdr2(&res, &parse_xml(&changed).unwrap()).unwrap();
     let values = &animations_of(&new).unwrap()[0].values;
     assert!(values[1].iter().all(|v| (v[0] - 7.5).abs() < 1e-3), "{:?}", values[1][0]);
+}
+
+#[test]
+fn a_dictionary_as_xml_reads_back_into_itself() {
+    let mut new = moving(20);
+    new.values[1] = vec![[1.5, 0.0, 0.0, 0.0]; 20];
+    new.single = vec![1];
+    let layer = NewLayer { animation: None, start: 0.0, end: new.duration, rate: 1.0, keep_remap: true };
+    let parts = vec![NewPart { duration: new.duration, layers: vec![layer] }];
+    let edit = Edit { animations: vec![new], clips: vec![NewClip { name: OLD.into(), parts }], name: None };
+    let written = write_rdr2(&template(), &edit).unwrap();
+
+    let read = parse_xml(&to_xml(&written, Some("a<b")).unwrap()).unwrap();
+    assert_eq!(read.name.as_deref(), Some("a<b"));
+    assert_eq!((read.clips[0].name.as_str(), read.animations[0].name.as_str()), (OLD, "body"));
+    assert!(read.clips[0].parts[0].layers[0].keep_remap, "the template's time remapping stays");
+    assert_eq!(read.animations[0].single, [1, 3]);
+    assert_eq!(read.animations[0].values[0].len(), 20);
+    let again = write_rdr2(&written, &Edit { name: None, ..read }).unwrap();
+    assert_eq!(parse_ycd(&again).unwrap().clips[0].parts.len(), 1);
+    assert_eq!(check_rewrite(&again).unwrap(), 1);
+}
+
+#[test]
+fn a_rotation_stored_as_one_float_is_unchanged_by_its_xml() {
+    let mut new = moving(8);
+    new.single = vec![0];
+    new.values[0] = vec![[0.25, 0.0, 0.0, 0.0]; 8];
+    let res = write_rdr2(&template(), &Edit { animations: vec![new], ..Default::default() }).unwrap();
+    let edit = parse_xml(&to_xml(&res, None).unwrap()).unwrap();
+    assert!(edit.animations[0].single.contains(&0));
+    assert!(write_rdr2(&res, &edit).unwrap().system == res.system);
+    assert_eq!(check_rewrite(&res).unwrap(), 1);
+}
+
+#[test]
+fn a_zero_that_changes_its_sign_is_kept() {
+    let mut new = moving(4);
+    new.values[1].iter_mut().for_each(|v| v[0] = 0.0);
+    new.values[1][2][0] = -0.0;
+    let xml = export::dictionary(RDR2_ROOT, None, &[], std::slice::from_ref(&new)).unwrap();
+    assert!(is_unchanged(&new, &parse_xml(&xml).unwrap().animations[0]));
 }
