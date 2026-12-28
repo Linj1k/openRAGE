@@ -11,6 +11,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     let label = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name)).unwrap_or("Game");
     GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
     ui.set_settings_game(label.into());
+    ui.set_takes_openformats(takes_openformats());
     ui.set_settings_game_dir(
         with_app(|a| a.game_dir.as_ref().map(|d| d.display().to_string())).unwrap_or_default().into(),
     );
@@ -640,6 +641,11 @@ pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
 }
 
+/// Whether the open game's files can be openFormats: other games have models and textures of the same names.
+pub(crate) fn takes_openformats() -> bool {
+    !matches!(game_label().as_str(), "GTA IV" | "RDR2" | "GTA VI")
+}
+
 /// Fills the info panel header and metadata table.
 pub(crate) fn set_info(ui: &AppWindow, title: &str, path: &str, meta: &Meta, icon: (&str, slint::Color)) {
     ui.set_info_title(title.into());
@@ -806,7 +812,10 @@ fn archive_rows(location: &Location) -> Meta {
         Location::Gta4(a, _) => {
             let mut meta = vec![kv("Type", "Inside a GTA IV archive")];
             meta.extend(gta4_archive_info(a));
-            meta.push(note("Read-only. Extract… saves files as stored (resources as RSC5 files, like OpenIV)."));
+            meta.push(note(
+                "Changes go into the update folder, or into the archive itself with its original kept, as chosen in \
+                 Settings. Extract… saves files as stored (resources as RSC5 files, like OpenIV).",
+            ));
             meta
         }
         Location::Archive(rpf, _) => vec![

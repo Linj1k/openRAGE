@@ -1522,6 +1522,8 @@ export component AppWindow inherits Window {
     changed settings-game-dir => { root.plugin-writes-game-changed(); }
     // The configured game for the settings page: short name and folder.
     in property <string> settings-game;
+    // The open game's models, textures and audio have openFormats files (GTA V).
+    in property <bool> takes-openformats: true;
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
@@ -1927,7 +1929,7 @@ export component AppWindow inherits Window {
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("wav"); }
                 }
-                MenuItem {
+                if root.takes-openformats: MenuItem {
                     title: @tr("Models, textures and audio as openFormats…");
                     icon: @image-url("../icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
