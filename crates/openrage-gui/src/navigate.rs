@@ -340,6 +340,8 @@ pub(crate) fn folder_action(ui: &AppWindow, action: &str) {
             }
         }
         "reveal" => reveal_folder(ui),
+        "copy" | "cut" => clipboard_ui::take(ui, action == "cut"),
+        "paste" => clipboard_ui::paste(ui),
         _ => log::warn!("Unknown folder action {action:?}"),
     }
 }

@@ -378,7 +378,7 @@ pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) 
 }
 
 /// The status line after a change: what was done, how long it took, and what to know about it.
-fn applied_message(description: &str, started: Instant, created: bool) -> String {
+pub(crate) fn applied_message(description: &str, started: Instant, created: bool) -> String {
     let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
     if created {
         msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));

@@ -1016,6 +1016,7 @@ fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
             favourites_ui::add_row(ui, row, a)
         }
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
+        "cut" | "copy" => clipboard_ui::take(ui, action == "cut"),
         _ => row_extract_as(ui, action),
     }
 }
@@ -1035,7 +1036,7 @@ fn focus_row(ui: &AppWindow, row: usize, action: &str) {
 /// Whether a context-menu action works on all rows selected together (removing textures works on one).
 fn on_selection(ui: &AppWindow, action: &str) -> bool {
     match action {
-        "extract" | "trash" => true,
+        "extract" | "trash" | "copy" | "cut" => true,
         // The textures selected in an open dictionary; files selected together have the "Export to" menu instead.
         "export:png" | "export:dds" => ui.get_texture_mode(),
         "delete" => !ui.get_texture_mode(),

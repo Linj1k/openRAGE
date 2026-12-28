@@ -16,6 +16,12 @@ Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
+Files and folders can be copied and pasted in the file list (GUI), also out of
+and into nested archives. Cut works for what the game's archive does not have
+itself, and inside nested archives: the mod loader cannot hide a file of the
+game. Files whose name is not known (`hash/…`) are only pasted into folders on
+disk.
+
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
 | Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
