@@ -471,6 +471,16 @@ fn entries<T>(
     dictionary(res, res.u64(Resource::ROOT + at)?)?.into_iter().map(read).collect()
 }
 
+/// The value lists of the one rule at `ptr` (a particle rule, else an emitter rule), without reading the rest.
+pub(crate) fn rule_keyframes(res: &Resource, particle: bool, ptr: u64) -> Result<Vec<KeyframeList>, ResourceError> {
+    let res = &Reader { res, left: Cell::new(MAX_ITEMS) };
+    if particle {
+        Ok(behaviours(res, ptr)?.into_iter().flat_map(|b| b.keyframes).collect())
+    } else {
+        emitter_keyframes(res, ptr)
+    }
+}
+
 /// Reads the model of a Red Dead Redemption 2 `.ypt`.
 pub fn parse(res: &Resource) -> Result<ParticleModel, ResourceError> {
     let res = &Reader { res, left: Cell::new(MAX_ITEMS) };
