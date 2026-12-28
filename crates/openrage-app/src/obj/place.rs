@@ -33,7 +33,12 @@ fn bending(mut t: Target, template: &Resource, place: Place) -> Result<Target> {
     }
     let original = w::read_at(template, place)?;
     t.bending = Some(skin::Bending { shaders, nearest: Weights::from_meshes(&original.meshes) });
-    t.rig = Some(skin::Rig { skeleton: original.skeleton.unwrap_or_default(), nearest: None, slots: None });
+    t.rig = Some(skin::Rig {
+        skeleton: original.skeleton.unwrap_or_default(),
+        nearest: None,
+        slots: None,
+        cloth: Vec::new(),
+    });
     Ok(t)
 }
 
@@ -53,7 +58,7 @@ impl Target {
         let named: Vec<(u16, String)> = bones.iter().map(|&b| (b, name(b))).collect();
         self.bones = Some(Bones::of_pieces(&named));
         self.pieces = skin::pieces(bones, &skeleton);
-        self.rig = Some(skin::Rig { skeleton, nearest: None, slots: None });
+        self.rig = Some(skin::Rig { skeleton, nearest: None, slots: None, cloth: Vec::new() });
     }
 }
 
@@ -63,6 +68,7 @@ fn skinned(mut t: Target, template: &Resource, place: Place) -> Result<Target> {
         skeleton: original.skeleton.clone().unwrap_or_default(),
         nearest: Weights::from_meshes(&original.meshes),
         slots: None,
+        cloth: Vec::new(),
     });
     let bones: Option<Vec<String>> = original.skeleton.as_ref().map(bone_names);
     match bones {

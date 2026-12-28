@@ -495,6 +495,12 @@ fn rdr2_model(r: &Request, source: &Source, file: &[u8]) -> Result<Replacement> 
     if let Some(model) = &input.loaded {
         super::palette::restore(&mut levels, &model.drawables, &source.resource, r.vpath)?;
     }
+    let named = levels.iter().flatten().flat_map(|m| &m.skin.joints).map(String::as_str);
+    if let Some(sk) = input.loaded.as_mut().and_then(|m| m.skeleton.as_mut())
+        && let Some(with_face) = models::with_named_face_bones(r.game_dir, sk, named)
+    {
+        *sk = with_face;
+    }
     let mut imported = rdr2::import(&source.resource, r.vpath, levels, input.options(r))?;
     let several = imported.targets.len() > 1;
     out.imported(&imported.targets, &imported.unplaced, several);

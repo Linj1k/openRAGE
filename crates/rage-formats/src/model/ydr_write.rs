@@ -69,7 +69,7 @@ use levels::{WrittenModel, bucket_bits, by_model, choose_geometry, put_model};
 pub use rdr2::{
     BoneSlots, VERSION_YDR_RDR2, VERSION_YFT_RDR2, bone_slots_rdr2_at, entry_hashes_rdr2, fixed_bones_rdr2_at,
     is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2, replace_lods_rdr2, replace_lods_rdr2_at,
-    replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
+    replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at, with_bones_rdr2_at,
 };
 use source::{Layout, TemplateGeometry, all_geometries, kind_for, skinned_by_default, template_geometries};
 #[cfg(test)]
