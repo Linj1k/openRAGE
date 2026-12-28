@@ -12,7 +12,9 @@
 //!  <BoundingSphereCenter x= y= z= /> <BoundingSphereRadius value= />
 //!  <BoundingBoxMin x= y= z= />       <BoundingBoxMax x= y= z= />
 //!  <LodDistHigh value= /> … <FlagsHigh value= />
-//!  <ShaderGroup><Shaders><Item>
+//!  <ShaderGroup>
+//!   <TextureDictionary><Textures><Item><Name>…</Name></Item></Textures></TextureDictionary>
+//!   <Shaders><Item>
 //!   <Name>standard</Name> <DrawBucket value= />
 //!   <Parameters><BufferSizes>192</BufferSizes><Items>
 //!    <Item type="Texture" name= index= texture= />
@@ -39,18 +41,29 @@
 //! uses the ped's bones.
 
 mod build;
+mod check;
 mod dictionary;
+mod fragment;
+mod names;
 mod parse;
+mod read;
 mod skeleton;
 mod vertex;
+mod write;
 
 #[cfg(test)]
 use build::{Out, write_drawable};
 
-pub use build::build_ydr_rdr2;
-pub use dictionary::{Entry, build_ydd_rdr2, parse_ydd_xml};
+use crate::texture::Texture;
+
+pub use build::{build_ydr_rdr2, skin_warnings};
+pub use check::{check_ydd_xml, check_ydr_xml, check_yft_xml};
+pub use dictionary::{Entry, build_ydd_rdr2, dictionary_drawables, parse_ydd_xml, read_dictionary};
+pub use fragment::{parse_yft_xml, replace_yft_rdr2};
 pub use parse::{parse_ydr_xml, vertex_layout_values};
+pub use read::{read_drawable, read_fragment, read_textures};
 pub use skeleton::{Bone, Skeleton};
+pub use write::{ydd_xml, ydr_xml, yft_xml};
 
 /// A parameter of a shader, as the XML lists them.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,15 +73,21 @@ pub enum Param {
     Texture { name: String, index: u32, texture: Option<String> },
     /// A sampler: its place and the number of the sampler state.
     Sampler { name: String, index: u32, sampler: u32 },
-    /// A constant: `length` bytes at `offset` of constant buffer `buffer`, the
-    /// first four of them given as floats.
-    Constant { name: String, buffer: u32, offset: u32, length: u32, values: [f32; 4] },
+    /// A slot of a second kind that the game's files leave empty; Sollumz
+    /// calls it `Unknown`.
+    Unknown { name: String, index: u32 },
+    /// A constant: `length` bytes at `offset` of constant buffer `buffer`,
+    /// given as floats (more than four for an array).
+    Constant { name: String, buffer: u32, offset: u32, length: u32, values: Vec<f32> },
 }
 
 impl Param {
     pub fn name(&self) -> &str {
         match self {
-            Param::Texture { name, .. } | Param::Sampler { name, .. } | Param::Constant { name, .. } => name,
+            Param::Texture { name, .. }
+            | Param::Sampler { name, .. }
+            | Param::Unknown { name, .. }
+            | Param::Constant { name, .. } => name,
         }
     }
 }
@@ -78,6 +97,8 @@ impl Param {
 pub struct Shader {
     pub name: String,
     pub draw_bucket: u32,
+    /// The high bit of the bucket's byte (`DrawBucketFlag`).
+    pub draw_bucket_flag: bool,
     /// Bytes of each constant buffer.
     pub buffer_sizes: Vec<u32>,
     pub params: Vec<Param>,
@@ -126,6 +147,9 @@ pub struct Model {
     pub geometries: Vec<Geometry>,
     /// The bone tags of a skinned model (`BoneMapping`), empty for a model that is not.
     pub bones: Vec<u16>,
+    /// For a skinned model without a bone list, as the game's own are: how
+    /// many bones it moves with (`BonesCount`).
+    pub unlisted_bones: u8,
     /// The bone a model that is not skinned moves with (`BoneIndex`), 0 the root.
     pub bone: u8,
 }
@@ -143,7 +167,13 @@ pub struct Drawable {
     /// The drawable's own bones (`<Skeleton>`); a ped part without one uses the ped's.
     pub skeleton: Option<Skeleton>,
     pub lods: [Vec<Model>; 4],
-    /// Elements of the XML the writer has no use for yet, e.g. `Bounds`, `ShaderGroup/TextureDictionary`.
+    /// Names of the textures the XML lists in the drawable's `TextureDictionary`.
+    pub embedded: Vec<String>,
+    /// The textures to embed: the XML has only their names, so the caller loads them.
+    pub textures: Vec<Texture>,
+    /// The `<Bounds>` element of the embedded collision, as XML text.
+    pub collision: Option<String>,
+    /// Elements of the XML the writer has no use for yet.
     pub ignored: Vec<String>,
 }
 

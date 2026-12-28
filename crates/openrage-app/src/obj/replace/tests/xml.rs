@@ -47,6 +47,59 @@ fn writes_a_drawable_from_xml_that_reads_back() {
 }
 
 #[test]
+fn embeds_the_dds_files_of_the_folder_named_like_the_xml() {
+    use rage_formats::texture::{Dimension, Format};
+    let dir = scratch("xml-textures");
+    let (xml, folder) = (dir.join("c.ydr.xml"), dir.join("c"));
+    fs::create_dir_all(&folder).unwrap();
+    let listed = "<ShaderGroup><TextureDictionary><Textures><Item><Name>cli_test_ab</Name></Item></Textures></TextureDictionary>";
+    fs::write(&xml, XML.replace("<ShaderGroup>", listed)).unwrap();
+    let missing = built("p.ydr", &xml).unwrap_err();
+    assert!(format!("{missing:#}").contains("cli_test_ab.dds"), "{missing:#}");
+    let texture = Texture {
+        name: "cli_test_ab".into(),
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        format: Format::BC1_UNORM,
+        dimension: Dimension::Texture2D,
+        usage: 0,
+        data: vec![0x33; 8],
+    };
+    fs::write(folder.join("cli_test_ab.dds"), rage_formats::dds::to_dds(&texture)).unwrap();
+    let resource = rage_rpf::rpf8::parse_resource_file(&built("p.ydr", &xml).unwrap()).unwrap();
+    let drawable = rage_formats::drawable::parse_ydr_rdr2(&resource).unwrap();
+    assert_eq!(drawable.textures.unwrap().textures[0].data, texture.data);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_loose_model_comes_back_as_xml() {
+    use crate::rdr2::model_xml::{ModelKind, export};
+    let dir = scratch("xml-export");
+    let (xml, model) = (dir.join("x.ydr.xml"), dir.join("x.ydr"));
+    fs::write(&xml, XML).unwrap();
+    fs::write(&model, built("p.ydr", &xml).unwrap()).unwrap();
+    let read = source_or_loose(Path::new(""), None, model.to_str().unwrap(), false).unwrap();
+    assert!(export(&read.resource, ModelKind::Drawable).unwrap().xml.contains("texture=\"cli_test_ab\""));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_fragment_description_needs_a_fragment() {
+    let dir = scratch("xml-fragment");
+    let xml = dir.join("f.yft.xml");
+    let drawable = XML.replace("RDR2Drawable", "Drawable").replace(" version=\"1\"", "");
+    let drawable = drawable.split_once("?>").unwrap().1;
+    fs::write(&xml, format!("<RDR2Fragment>{drawable}</RDR2Fragment>")).unwrap();
+    assert!(is_drawable_xml(&xml));
+    assert!(built("p.ydr", &xml).unwrap_err().to_string().contains(".yft"));
+    assert!(built("p.yft", &xml).is_err());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn refuses_what_does_not_apply() {
     let dir = scratch("xml-refused");
     let xml = dir.join("b.ydr.xml");
@@ -101,10 +154,11 @@ fn writes_a_skinned_dictionary_from_xml() {
     assert_eq!(mesh.bone_tags, [100, 200]);
     assert_eq!((mesh.bone_indices[0], mesh.bone_weights[0]), ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
 
-    // A bone past the list, and a skin the model does not declare.
-    for bad in [dictionary.replace("1 0 0 0\t", "2 0 0 0\t"), dictionary.replace("True", "False")] {
-        fs::write(&xml, bad).unwrap();
-        assert!(built("cli_test.ydd", &xml).is_err());
+    // The game has bones past the list and skins without HasSkin: only warnings.
+    for odd in [dictionary.replace("1 0 0 0\t", "2 0 0 0\t"), dictionary.replace("True", "False")] {
+        fs::write(&xml, odd).unwrap();
+        let r = Request { out_name: Some("cli_test.ydd"), ..request(Path::new(""), "cli_test.ydd", &xml) };
+        assert_eq!(build(&r).unwrap().warnings.len(), 1);
     }
     assert!(built("cli_test.ydr", &xml).is_err());
 

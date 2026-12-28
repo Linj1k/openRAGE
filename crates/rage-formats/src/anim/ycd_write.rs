@@ -29,10 +29,12 @@ use super::clip::{Animation, BoneTrack, RDR2_VERSION, bad, map_objects, parse_yc
 use crate::collision::ybn_write::{Appender, finish_pages};
 
 mod block;
+mod export;
 mod xml;
 
 use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
 
+pub use export::to_xml;
 pub use xml::parse_xml;
 
 const SYS: u64 = Resource::ROOT;
@@ -431,12 +433,11 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// The cosine of half the largest angle a rotation may be read back off by
-/// (1.5 degrees).
+/// The cosine of half of 1.5 degrees: how far off a rotation may read back.
 const MIN_ROTATION_DOT: f32 = 0.999_914;
 
-/// How far a value read back may be from the one written: the quantization
-/// step for vectors and floats; more for quaternions, whose w is derived.
+/// Whether a value reads back as written: within the quantization step for
+/// vectors and floats, within an angle for quaternions.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
         let (a, b) = (canonical(a), canonical(b));
@@ -492,6 +493,7 @@ pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
             return Err(bad(text));
         }
     }
+    export::check_round_trip(res)?;
     Ok(animations.len())
 }
 

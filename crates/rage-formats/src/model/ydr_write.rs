@@ -71,6 +71,7 @@ pub use rdr2::{
     is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2, replace_lods_rdr2, replace_lods_rdr2_at,
     replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
 };
+pub(crate) use rdr2::{set_page_count, writable_fragment_drawable};
 use source::{Layout, TemplateGeometry, all_geometries, kind_for, skinned_by_default, template_geometries};
 #[cfg(test)]
 use source::{format_size, read_layout};
@@ -642,7 +643,7 @@ pub(super) fn tangents(m: &NewMesh, normals: &[[f32; 3]]) -> Vec<[f32; 4]> {
 
 /// The nearest 16-bit float (ties away from zero, like the values text
 /// files round to).
-fn f16_bits(v: f32) -> u16 {
+pub(crate) fn f16_bits(v: f32) -> u16 {
     let sign = ((v.to_bits() >> 16) & 0x8000) as u16;
     let a = v.abs();
     if v.is_nan() {

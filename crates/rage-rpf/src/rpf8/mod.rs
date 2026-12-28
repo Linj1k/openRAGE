@@ -19,6 +19,7 @@ pub mod exe;
 pub mod keys;
 pub mod names;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -786,10 +787,10 @@ pub fn resource_file_flags(file: &[u8]) -> Option<u64> {
 /// pages stored in Oodle blocks (compression id 2, as the game's own files).
 /// The blocks are Oodle's "uncompressed" kind (header `CC 06`, 256 KiB each),
 /// so the file is as big as the pages: no Oodle encoder is needed. `None` if
-/// `file` is not an `RSC8` file or its pages are in Oodle blocks already.
+/// `file` is not an `RSC8` file or its pages are compressed already.
 pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
     const BLOCK: usize = 0x40000;
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC || has_oodle_pages(file) {
+    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC || has_packed_pages(file) {
         return None;
     }
     let info = u32::from_le_bytes(file[4..8].try_into().ok()?);
@@ -807,39 +808,59 @@ pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
 
 /// Whether the `RSC8` header of `file` says that its pages are in Oodle blocks.
 pub fn has_oodle_pages(file: &[u8]) -> bool {
-    // Bits 8-12 of the info word: the compression id minus one.
-    stream_header(file).is_some_and(|(info, _)| info >> 8 & 0x1F == 1)
+    stream_header(file).is_some_and(|(info, _)| compressor(info) == 1)
 }
 
-/// Reads a resource saved as a file of its own (`RSC8` header, uncompressed
-/// pages as [`Rpf8::resource_file`] writes them, or Oodle pages), e.g. a
-/// replacement in LML's replace folder.
+/// Reads a resource saved as a file of its own (`RSC8` header): pages stored as they are (as
+/// [`Rpf8::resource_file`] writes them, e.g. a replacement in LML's replace folder), in Oodle
+/// blocks, or deflated, as in a resource's `stream` folder.
 pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC {
-        return None;
-    }
-    let flags = u64::from_le_bytes(file[8..16].try_into().ok()?);
+    let (info, flags) = stream_header(file)?;
     let virtual_len = (flags & 0xFFFF_FFF0) as usize;
     let physical_len = (flags >> 32 & 0xFFFF_FFF0) as usize;
     let version = ((flags as u32 & 0xF) << 4) | ((flags >> 32) as u32 & 0xF);
-    let unpacked;
-    // Compression id 2 is Oodle, as in the game's own files. Anything else is read as stored:
-    // files without the "none" marker exist.
-    let pages: &[u8] = if has_oodle_pages(file) {
-        let len = virtual_len.checked_add(physical_len).filter(|&n| n <= crate::MAX_UNPACKED as usize)?;
-        unpacked = oodle_decode(&file[16..], len).ok()?;
-        &unpacked
-    } else {
-        &file[16..]
-    };
-    if pages.len() < virtual_len + physical_len {
-        return None;
-    }
+    let len = virtual_len.checked_add(physical_len).filter(|&n| n <= crate::MAX_UNPACKED as usize)?;
+    let pages = unpacked_pages(file.get(16..)?, info, len)?;
     Some(rage_resource::Resource {
         version,
-        system: pages[..virtual_len].to_vec(),
-        graphics: pages[virtual_len..virtual_len + physical_len].to_vec(),
+        system: pages.get(..virtual_len)?.to_vec(),
+        graphics: pages.get(virtual_len..len)?.to_vec(),
     })
+}
+
+/// [`parse_resource_file`], under the name the readers of `stream` folders use.
+pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
+    parse_resource_file(file)
+}
+
+/// Bits 8-12 of the info word: the compression id minus one.
+fn compressor(info: u32) -> u32 {
+    info >> 8 & 0x1F
+}
+
+/// The `len` bytes of pages that `stored` holds. A file that does not inflate is read as
+/// stored: files without the "none" marker exist.
+fn unpacked_pages(stored: &[u8], info: u32, len: usize) -> Option<Cow<'_, [u8]>> {
+    match compressor(info) {
+        1 => oodle_decode(stored, len).ok().map(Cow::Owned),
+        0x1F => Some(Cow::Borrowed(stored)),
+        _ => Some(match inflate_pages(stored).filter(|pages| pages.len() >= len) {
+            Some(pages) => Cow::Owned(pages),
+            None => Cow::Borrowed(stored),
+        }),
+    }
+}
+
+/// Whether the pages of the `RSC8` file `file` are compressed (in Oodle blocks or deflated),
+/// so the file is not as long as its header's sizes say.
+pub fn has_packed_pages(file: &[u8]) -> bool {
+    let Some((info, flags)) = stream_header(file) else { return false };
+    let len = (flags & 0xFFFF_FFF0) + (flags >> 32 & 0xFFFF_FFF0);
+    match compressor(info) {
+        1 => true,
+        0x1F => false,
+        _ => inflate_pages(&file[16..]).is_some_and(|pages| pages.len() as u64 >= len),
+    }
 }
 
 /// A resource saved as a file of its own (`RSC8` header, uncompressed pages)
@@ -862,26 +883,6 @@ pub fn resource_file_with_pages(file: &[u8], res: &rage_resource::Resource) -> O
     Some(out)
 }
 
-/// Reads a resource saved as a file of its own: like [`parse_resource_file`], and also the
-/// files whose pages are deflated, as the game's streaming folders have them (the version
-/// is then the first byte of the info word). A file that does not inflate is read as stored,
-/// as other tools write them without the marker of [`stream_file`].
-pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
-    let (info, flags) = stream_header(file)?;
-    if info >> 8 & 0x1F == 0x1F {
-        return parse_resource_file(file);
-    }
-    inflated_file(file, info, flags).or_else(|| parse_resource_file(file))
-}
-
-/// The resource of a file whose pages are deflated.
-fn inflated_file(file: &[u8], info: u32, flags: u64) -> Option<rage_resource::Resource> {
-    let pages = inflate_pages(&file[16..])?;
-    let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
-    let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
-    Some(rage_resource::Resource { version: info & 0xFF, system: pages[..virtual_len].to_vec(), graphics })
-}
-
 /// The info word and the page flags of the `RSC8` header.
 fn stream_header(file: &[u8]) -> Option<(u32, u64)> {
     let magic = u32::from_le_bytes(file.get(0..4)?.try_into().ok()?);
@@ -896,28 +897,29 @@ fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
     Some(pages)
 }
 
-/// A resource without a graphics segment (an error otherwise) as a file of its own, with the `RSC8` header. With
+/// A resource as a file of its own, with the `RSC8` header and the graphics pages after the system pages. With
 /// `deflate` the pages are compressed, as in a resource's `stream` folder; without, they are
 /// stored as they are (what [`parse_resource_file`] reads and an archive editor stores).
 pub fn stream_file(res: &rage_resource::Resource, deflate: bool) -> std::io::Result<Vec<u8>> {
-    if !res.graphics.is_empty() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the resource has a graphics segment"));
-    }
     // Sizes are multiples of 16: the lowest four bits of the flags hold half of the version.
-    let mut system = res.system.clone();
-    system.resize(system.len().next_multiple_of(16), 0);
-    let flags = system.len() as u64 | (u64::from(res.version >> 4) & 0xF) | (u64::from(res.version & 0xF) << 32);
+    let mut pages = res.system.clone();
+    pages.resize(pages.len().next_multiple_of(16), 0);
+    let system = pages.len() as u64;
+    pages.extend_from_slice(&res.graphics);
+    pages.resize(pages.len().next_multiple_of(16), 0);
+    let graphics = pages.len() as u64 - system;
+    let flags = system | (u64::from(res.version >> 4) & 0xF) | ((graphics | u64::from(res.version & 0xF)) << 32);
     let info = if deflate { res.version } else { res.version | 0x1F << 8 };
-    let mut out = Vec::with_capacity(16 + system.len());
+    let mut out = Vec::with_capacity(16 + pages.len());
     out.extend(RSC8_MAGIC.to_le_bytes());
     out.extend(info.to_le_bytes());
     out.extend(flags.to_le_bytes());
     if !deflate {
-        out.extend(&system);
+        out.extend(&pages);
         return Ok(out);
     }
     let mut z = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
-    std::io::Write::write_all(&mut z, &system)?;
+    std::io::Write::write_all(&mut z, &pages)?;
     z.finish()
 }
 
@@ -937,24 +939,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deflated_files_are_told_from_stored_ones() {
+        let res = rage_resource::Resource { version: 162, system: vec![0; 4096], graphics: Vec::new() };
+        let (stored, deflated) = (stream_file(&res, false).unwrap(), stream_file(&res, true).unwrap());
+        assert!(has_packed_pages(&deflated) && !has_packed_pages(&stored));
+        assert!(oodle_stored_resource_file(&deflated).is_none());
+        // Stored pages without the marker are no deflate stream.
+        let mut unmarked = stored.clone();
+        unmarked[4..8].copy_from_slice(&162u32.to_le_bytes());
+        assert!(!has_packed_pages(&unmarked));
+    }
+
+    #[test]
     fn stream_files_read_back_stored_and_deflated() {
         let system: Vec<u8> = (0..5008u32).map(|i| (i % 7) as u8).collect();
         let res = rage_resource::Resource { version: 3, system: system.clone(), graphics: Vec::new() };
         for deflate in [false, true] {
-            let read = parse_stream_file(&stream_file(&res, deflate).unwrap()).unwrap();
+            let read = parse_resource_file(&stream_file(&res, deflate).unwrap()).unwrap();
             assert_eq!(read.version, 3, "{deflate}");
             assert!(read.system == system && read.graphics.is_empty(), "{deflate}");
         }
         assert!(stream_file(&res, true).unwrap().len() < 2000);
-        assert!(parse_stream_file(b"RSC8").is_none());
+        assert!(parse_resource_file(b"RSC8").is_none());
         // Stored, but without the marker: it does not inflate, so it is read as stored.
         let mut plain = stream_file(&res, false).unwrap();
         plain[5] = 3;
         plain[6] = 0;
-        let read = parse_stream_file(&plain).unwrap();
+        let read = parse_resource_file(&plain).unwrap();
         assert!(read.version == 3 && read.system == system);
-        let with_graphics = rage_resource::Resource { graphics: vec![0; 16], ..res };
-        assert!(stream_file(&with_graphics, true).is_err());
+        let graphics: Vec<u8> = (0..4096u32).map(|i| (i % 5) as u8).collect();
+        let with_graphics = rage_resource::Resource { graphics: graphics.clone(), ..res };
+        for deflate in [false, true] {
+            let read = parse_stream_file(&stream_file(&with_graphics, deflate).unwrap()).unwrap();
+            assert!(read.version == 3 && read.system == system && read.graphics == graphics, "{deflate}");
+        }
     }
 
     /// An uncompressed `RSC8` file of `len` pages bytes (all virtual).

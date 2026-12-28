@@ -429,7 +429,7 @@ pub(crate) fn cmd_extract_paths(
     let source =
         Source { game_dir: game_dir.to_path_buf(), overlay: openrage_app::gta6::install::is_gta6(game_dir), keys };
     let summary = extract_batch(&source, paths, out, conversions, &AtomicBool::new(false), &mut |_| {})?;
-    for failure in &summary.failures {
+    for failure in summary.notes.iter().chain(&summary.failures) {
         eprintln!("warning: {failure}");
     }
     outln!("{}", summary.message());

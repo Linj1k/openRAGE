@@ -13,6 +13,7 @@ mod openformats;
 mod plugin;
 mod rdr2;
 mod rdr2_collision;
+mod rdr2_model_xml;
 mod search;
 mod update;
 mod verify;
@@ -20,6 +21,7 @@ mod verify_gta4;
 mod verify_rdr2;
 pub(crate) mod verify_route;
 mod view;
+mod ypt;
 
 pub(crate) use archive::*;
 pub(crate) use asi::*;
@@ -39,6 +41,7 @@ pub(crate) use verify::*;
 pub(crate) use verify_gta4::*;
 pub(crate) use verify_rdr2::*;
 pub(crate) use view::*;
+pub(crate) use ypt::*;
 
 /// What a path is for commands that read files. GTA VI's changed files are only seen in OpenRAGE, so they
 /// are read in place of the game's; for the other games these commands read the game's own files.

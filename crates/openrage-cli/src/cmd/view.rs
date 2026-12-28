@@ -1,6 +1,7 @@
 //! Reading and converting single files: models, maps, animations, audio, metadata, scripts, text.
 
 use crate::*;
+use openrage_app::rdr2::model_xml::ModelKind;
 
 mod map;
 
@@ -539,6 +540,44 @@ pub(crate) fn cmd_ttpf(
     Ok(())
 }
 
+/// Whether `xml` is asked for a collision file, which has its own XML.
+fn is_collision(path: &str, tree: bool) -> bool {
+    !tree && path.to_ascii_lowercase().ends_with(".ybn")
+}
+
+/// The kind of model `xml` is asked for.
+fn model_kind(path: &str) -> Option<ModelKind> {
+    let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    match extension.as_str() {
+        "ydr" => Some(ModelKind::Drawable),
+        "ydd" => Some(ModelKind::Dictionary),
+        "yft" => Some(ModelKind::Fragment),
+        _ => None,
+    }
+}
+
+fn print_xml_tree(text: &str) -> Result<()> {
+    fn print(n: &openrage_app::xmltree::Node, depth: usize) {
+        outln!("{}{}", "  ".repeat(depth), n.label);
+        for (k, v) in &n.fields {
+            outln!("{}  · {k}: {v}", "  ".repeat(depth));
+        }
+        for c in &n.children {
+            print(c, depth + 1);
+        }
+    }
+    let started = Instant::now();
+    let root = openrage_app::xmltree::parse(text)?;
+    print(&root, 0);
+    eprintln!(
+        "{} structures, {} of XML, tree built in {} ms",
+        root.count(),
+        human(text.len() as u64),
+        started.elapsed().as_millis()
+    );
+    Ok(())
+}
+
 pub(crate) fn cmd_xml(
     game_dir: &Path,
     path: &str,
@@ -546,6 +585,15 @@ pub(crate) fn cmd_xml(
     tree: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
+    if is_collision(path, tree) {
+        return crate::cmd::rdr2_collision::cmd_collision_xml(game_dir, path, out, keys);
+    }
+    if !tree && path.to_ascii_lowercase().ends_with(".ycd") {
+        return crate::cmd::rdr2::cmd_ycd_xml(game_dir, path, out);
+    }
+    if let Some(kind) = model_kind(path).filter(|_| !tree) {
+        return crate::cmd::rdr2_model_xml::cmd_model_xml(game_dir, path, kind, out, keys);
+    }
     // Names of models, textures, … from the search index, so hashes read as names.
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
@@ -555,26 +603,13 @@ pub(crate) fn cmd_xml(
         eprintln!("warning: {e}");
     }
     if tree {
-        fn print(n: &openrage_app::xmltree::Node, depth: usize) {
-            outln!("{}{}", "  ".repeat(depth), n.label);
-            for (k, v) in &n.fields {
-                outln!("{}  · {k}: {v}", "  ".repeat(depth));
-            }
-            for c in &n.children {
-                print(c, depth + 1);
-            }
-        }
-        let started = Instant::now();
-        let root = openrage_app::xmltree::parse(&xml.text)?;
-        print(&root, 0);
-        eprintln!(
-            "{} structures, {} of XML, tree built in {} ms",
-            root.count(),
-            human(xml.text.len() as u64),
-            started.elapsed().as_millis()
-        );
-        return Ok(());
+        return print_xml_tree(&xml.text);
     }
+    write_xml(&xml, out)
+}
+
+/// Writes the XML to `out`, else prints it.
+fn write_xml(xml: &openrage_app::metadata::Xml, out: Option<&Path>) -> Result<()> {
     match out {
         Some(file) => {
             fs::write(file, &xml.text)?;

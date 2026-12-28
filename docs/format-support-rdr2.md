@@ -20,19 +20,19 @@ files. That is not repeated in the table.
 |---|---|---|---|---|
 | Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
 | Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | library only (`ytd_rdr2::create`) |
-| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schema of a template, e.g. a `_manifest.ymf` for new names) |
+| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (GUI, CLI `replace-model … model.ydr.xml`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`) | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | no |
-| Textures inside models | shown on the model | no | no | no |
+| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
+| Textures inside models | shown on the model; exported as DDS with the XML | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML: clips, timing and frames, CLI `xml`; `ycd-write` reads it back | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
-| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
+| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
 
@@ -50,6 +50,31 @@ All on a RedM test server, with the files streamed from a resource:
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
 skinned models whose bones move and skinned `.ydr` built from XML.
+
+## Drawables as XML
+
+`openrage xml <file or path> --out name.ydr.xml` and `openrage extract <path> --as xml` write a `.ydr`, `.ydd` or `.yft` as the
+`RDR2Drawable`, `RDR2DrawableDictionary` or `RDR2Fragment` XML of Blender's
+Sollumz add-on:
+shaders with their parameters, textures and samplers, detail levels, vertex
+layouts, skeleton and skin weights. Textures the model carries go as DDS files
+into a folder of the same name, where the add-on looks for them. Shader and
+parameter names the files only hold as hashes come from the add-on's shader
+list; others are written as `unk_0x<hash>`. Embedded collision is written as
+`Bounds`. Of a fragment only the main drawable is written: its physics, the parts
+with meshes of their own and the cloth are left out, and the command says so.
+
+Values are written as the game has them. In `Formats`, `7` and `8` are two and
+four half floats. Some models have a binormal (`B` in `Semantics`), which the
+add-on cannot import. Some clothes have blend indices past their
+`BoneMapping`, and some cloth has weights without `HasSkin`: both are read back
+as they are, and `replace-model` only warns about them.
+
+Check it on your own game (in memory only, nothing is written):
+
+```bash
+openrage rpf8 "<game folder>" --models --rebuild
+```
 
 ## Texture dictionaries
 
@@ -149,6 +174,13 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the
   game's archive, so running it again does not add to an earlier result.
 
+An XML model with a filled `<Lights>` block is refused. A prop's lights are not in the
+model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.ytyp`. Put
+them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
+with a `.ytyp` of the game that has a light as a template.
+A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+
 ## Collisions
 
 `openrage replace-model <path>.ybn model.obj --mods` (or `--out new.ybn`) replaces the whole collision
@@ -157,13 +189,17 @@ collision material, others get the original's first. A file without a triangle m
 another one to take the structure from (`--donor`). Faces are solid from one side only:
 the counter-clockwise one of the OBJ has to point outwards.
 
+`openrage xml <path>.ybn -o file.ybn.xml` writes a collision as this XML.
+
 A collision XML (`<RDR2Bounds type="Composite">`, as Sollumz writes it) in place of the OBJ
 writes a composite with one bound per layer. Each layer has its own type and include flags
 (names like `CF_MAP_TYPE_MOVER`, `0x…` or decimal numbers; other names are refused) and its
 own materials, by name or by number, with room, procedural id, ped density and flags. Material
 names are hashed as written, so `ROCK` and `rock` are different materials. `Vertices` are
-relative to the centre of the box and a line that is not three numbers is an error. `Box` and
-`Cap` lines are refused. The file that is replaced must already have a composite as its
+relative to the centre of the box and a line that is not three numbers is an error. `Polygons`
+holds triangles (`Tri material a b c`), spheres (`Sph material centre radius`), capsules and
+cylinders (`Cap`/`Cyl material a b radius`) and boxes (`Box material a b c d`, four alternating
+corners). The file that is replaced must already have a composite as its
 collision (or `--donor` lends one).
 
 Tapered capsules are shown as plain ones. Triangle, plane, ring, cloth and morph bounds are
@@ -193,6 +229,9 @@ particle rules and the links between them. Not read:
 
 A dictionary that leads to more than 1,000,000 items (shared pointers count each
 time) is refused.
+
+`openrage ypt apply` changes values where they are and appends what grows to the
+end of its segment. The result has one page per segment (see below).
 
 ## Page counts of a resource
 
