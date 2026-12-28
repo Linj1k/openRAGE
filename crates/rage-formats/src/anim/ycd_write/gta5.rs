@@ -236,24 +236,18 @@ fn place(out: &mut Resource, added: &mut Added, flags: (u32, u32)) -> Result<u32
     let graphics = pages::Pages::from_flags(flags.1).count();
     let info = out.u64(SYS + 8)?;
     // The pages info has room for one address per page, so it grows with them.
-    let mut guess = pages::Pages::from_flags(flags.0).count() + graphics + 1;
-    let placed = loop {
+    let old = pages::Pages::from_flags(flags.0).count();
+    let (placed, room) = pages::append_listing(old, graphics, |room| {
         let mut sizes: Vec<(u64, u64)> = added.blocks.iter().map(|b| (b.len() as u64, 16)).collect();
         if info != 0 {
-            sizes.push((16 + 8 * u64::from(guess), 16));
+            sizes.push((16 + 8 * u64::from(room), 16));
         }
-        let placed = pages::append_merging(flags.0, graphics, &sizes, LARGEST_PAGE)?;
-        let total = pages::Pages::from_flags(placed.flags).count() + graphics;
-        // (Room for more pages than there are does no harm.)
-        if info == 0 || total <= guess {
-            break placed;
-        }
-        guess = total;
-    };
+        pages::append_merging(flags.0, graphics, &sizes, LARGEST_PAGE)
+    })?;
     if info != 0 {
         let mut block = out.bytes(info, 16)?.to_vec();
         block[8] = pages::Pages::from_flags(placed.flags).count() as u8;
-        block.resize(16 + 8 * guess as usize, 0);
+        block.resize(16 + 8 * room as usize, 0);
         let block = added.add(block);
         added.pointers.push((Place::File(SYS + 8), block));
     }

@@ -149,6 +149,26 @@ pub fn append_merging(
     Err(full)
 }
 
+/// Places blocks of which one lists every page of the resource, so its size depends on the result: `place` gets
+/// the page count the list must have room for. `pages` is the count before and `other_pages` that of the other
+/// segment. Gives the count the list was made for too, which can be more than there are pages: a larger list can
+/// come to lie so that fewer pages are needed, and taking only an exact match would then never end.
+pub fn append_listing(
+    pages: u32,
+    other_pages: u32,
+    place: impl Fn(u32) -> Result<Appended, ResourceError>,
+) -> Result<(Appended, u32), ResourceError> {
+    let mut room = pages + other_pages + 1;
+    loop {
+        let placed = place(room)?;
+        let total = Pages::from_flags(placed.flags).count() + other_pages;
+        if total <= room {
+            return Ok((placed, room));
+        }
+        room = total;
+    }
+}
+
 /// Places `blocks` in pages behind `pages`; the first of them may be given with the bytes already in it.
 fn append_after(
     mut pages: Pages,
@@ -339,6 +359,17 @@ mod tests {
         let a = append_merging(1 << 27, 0, &[(0x200 * 1000, 16)], ANY).unwrap();
         assert!(Pages::from_flags(a.flags).shift > 0);
         assert!(a.offsets[0] >= 0x200 && a.offsets[0] + 0x200 * 1000 <= a.len);
+    }
+
+    #[test]
+    fn a_page_list_that_saves_a_page_by_growing_ends() {
+        // Room for 4 pages takes 5, room for 5 takes 4: there is no exact match.
+        let pages = |n: u32| Appended { flags: n << 17, offsets: Vec::new(), len: 0, added: 0 };
+        let (placed, room) = append_listing(2, 1, |room| Ok(pages(if room == 4 { 4 } else { 3 }))).unwrap();
+        assert_eq!((Pages::from_flags(placed.flags).count(), room), (3, 5));
+        // An exact match and an error come back as they are.
+        assert_eq!(append_listing(2, 1, |_| Ok(pages(3))).unwrap().1, 4);
+        assert!(append_listing(2, 1, |_| append(0, MAX_PAGES, &[(16, 16)])).is_err());
     }
 
     #[test]
