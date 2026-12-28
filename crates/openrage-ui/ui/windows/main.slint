@@ -3352,6 +3352,11 @@ export component AppWindow inherits Window {
                                     keys: @keys(Delete);
                                     activated => { root.delete-selected(); }
                                 }
+                                // The same: nothing is deleted for good.
+                                KeyBinding {
+                                    keys: @keys(Shift + Delete);
+                                    activated => { root.delete-selected(); }
+                                }
                                 KeyBinding {
                                     keys: @keys(Control + A);
                                     activated => { root.mark-all(); }
