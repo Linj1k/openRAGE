@@ -532,6 +532,9 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_view: is_viewable(item),
         exports: ModelRc::default(),
         can_import_openformats: openformats.is_some(),
+        can_replace_model: replace_model_ui::applies(item),
+        import_as: SharedString::new(),
+        can_defragment: false,
         can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window),
         is_meta: is_meta_file(item),
         can_duplicate: false,
@@ -621,6 +624,12 @@ pub(crate) fn location_title(l: &Listing) -> String {
 thread_local! {
     /// The game's short name, set when browsing starts (read while `APP` may be borrowed).
     static GAME_LABEL: std::cell::RefCell<String> = std::cell::RefCell::new("Game".to_owned());
+}
+
+/// Sets the name as if this game had been opened.
+#[cfg(test)]
+pub(crate) fn set_game_label(label: &str) {
+    GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
 }
 
 /// The game's short name ("GTA V Enhanced", "RDR2"), for the address bar and headings.
@@ -785,7 +794,10 @@ fn archive_rows(location: &Location) -> Meta {
                 kv("Archive", rpf.display_name().rsplit('/').next().unwrap_or_default()),
             ];
             meta.extend(crate::preview::rpf9_archive_info(rpf));
-            meta.push(note("Read-only. Extract… saves the files unpacked."));
+            meta.push(note(
+                "The archive is never changed. Imported and replaced files are kept in the mods folder and shown \
+                 here in place of the game's; no mod loader is known yet, so the game does not load them.",
+            ));
             meta
         }
         Location::Gta4(a, _) => {

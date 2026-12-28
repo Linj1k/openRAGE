@@ -343,7 +343,7 @@ fn check_written(
 /// What [`check`] found in one dictionary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checked {
-    /// Animations written anew.
+    /// Animations written anew; none if there was no room for even one.
     pub animations: usize,
     /// Whether these are all it has; otherwise there was no room for all of them at once.
     pub all: bool,
@@ -360,13 +360,19 @@ pub fn check(res: &Resource, flags: (u32, u32)) -> Result<Checked, ResourceError
     }
     edit.animations.iter_mut().for_each(|a| a.duration += 1.0);
     let total = edit.animations.len();
-    let file = match write(res, flags, &edit) {
-        Err(e) if e.to_string().contains("no room for") || e.to_string().contains("the resource already has") => {
-            edit.animations.truncate(1);
-            write(res, flags, &edit)?
-        }
-        other => other?,
+    let is_full = |e: &ResourceError| {
+        let text = e.to_string();
+        text.contains("no room for") || text.contains("the resource already has")
     };
+    let mut written = write(res, flags, &edit);
+    if written.as_ref().is_err_and(is_full) {
+        edit.animations.truncate(1);
+        written = write(res, flags, &edit);
+    }
+    if written.as_ref().is_err_and(is_full) {
+        return Ok(Checked { animations: 0, all: false, joined: false });
+    }
+    let file = written?;
     let joined = file.is_some_and(|f| {
         let new = pages::Pages::from_flags(u32::from_le_bytes([f[8], f[9], f[10], f[11]]));
         let old = pages::Pages::from_flags(flags.0);

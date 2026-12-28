@@ -54,6 +54,18 @@ fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Vec
     })
 }
 
+/// What `file` puts at `target`: the path (only GTA VI's may differ, see [`crate::gta6::convert::read`]) and the
+/// bytes, turned back into the format of the entry there if the file is an export of it.
+pub fn read_file(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, target: &str, file: &Path) -> Result<(String, Vec<u8>)> {
+    let (target, data) = crate::gta6::convert::read(game_dir, target, file)?;
+    if crate::gta6::install::is_gta6(game_dir) {
+        return Ok((target, data));
+    }
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let data = content(game_dir, keys, &target, &name, data)?;
+    Ok((target, data))
+}
+
 /// What replacing the entry `vpath` with the file `name` holding `data` writes: `data` turned back into the
 /// entry's format if the file is an export of it, else `data` as it is.
 pub fn content(
@@ -69,9 +81,8 @@ pub fn content(
     }
     let original = match (read(game_dir, keys, vpath), back) {
         (Ok(original), _) => original,
-        // GTA VI's archives are not written this way.
-        (Err(_), Back::Metadata) => return Ok(data),
-        (Err(e), _) => return Err(e),
+        // There is no such entry yet.
+        (Err(_), _) => return Ok(data),
     };
     convert(back, &original, data).with_context(|| format!("{name} does not fit {vpath}"))
 }
@@ -91,9 +102,7 @@ fn convert(back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
         Back::Text(form) => form.from_text(&text(data)?, original)?.unwrap_or_else(|| original.to_vec()),
-        Back::Metadata if rage_formats::rbf::is_rbf(original) => crate::metadata::with_xml(original, &text(data)?)?,
-        Back::Metadata => data,
-        Back::Clips => crate::metadata::with_xml(original, &text(data)?)?,
+        Back::Metadata | Back::Clips => crate::metadata::with_xml(original, &text(data)?)?,
     })
 }
 
@@ -127,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn only_rbf_is_converted_from_xml_here() {
+    fn a_file_is_only_written_with_xml_that_fits_it() {
         assert_eq!(convert(Back::Metadata, b"<a/>", b"<b/>".to_vec()).unwrap(), b"<b/>");
         assert!(convert(Back::Clips, b"RSC7", b"<b/>".to_vec()).is_err(), "a damaged file is no template");
         assert!(convert(Back::Metadata, b"RBF0", b"<b/>".to_vec()).is_err());

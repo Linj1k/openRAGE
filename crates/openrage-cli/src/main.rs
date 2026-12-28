@@ -266,6 +266,7 @@ fn run() -> Result<()> {
             media,
             cutscenes,
             rebuild,
+            sample,
             openformats,
         } => {
             let game = single_game(&game_dir, chosen)?;
@@ -285,7 +286,11 @@ fn run() -> Result<()> {
                 rebuild,
                 openformats,
             };
-            run_verify(verify_route::route(game, flags), &game_dir, &path, rebuild, keys)
+            match verify_route::route(game, flags) {
+                verify_route::Route::Gta6Files => cmd_verify_gta6_files(&game_dir, &path, (meta, rebuild), sample),
+                _ if sample.is_some() => bail!("--sample is for GTA VI, with --rebuild or --meta"),
+                route => run_verify(route, &game_dir, &path, rebuild, keys),
+            }
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
@@ -305,8 +310,9 @@ fn run() -> Result<()> {
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
         Command::Index => cmd_index(&game_dir, keys),
-        Command::Model { path, export, render, yaw, anim, outfit } => {
-            let view = ModelOutput { export: export.as_deref(), render: render.as_deref(), yaw, anim: anim.as_deref() };
+        Command::Model { path, export, force, render, yaw, anim, outfit } => {
+            let view =
+                ModelOutput { export: export.as_deref(), force, render: render.as_deref(), yaw, anim: anim.as_deref() };
             cmd_model(&game_dir, &path, outfit, view, keys)
         }
         Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
@@ -390,6 +396,7 @@ fn run() -> Result<()> {
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("ycd-write is for Red Dead Redemption 2 only so far"),
         },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Compare { a, b, max } => cmd_compare(&game_dir, (&a, &b), max, keys),
         Command::Audio { path, replace_channel, save, .. } if !replace_channel.is_empty() => {
             match single_game(&game_dir, chosen)? {
                 Game::Gta5(_) => cmd_replace_stream_channels(&game_dir, &path, &replace_channel, save.as_deref(), keys),
@@ -399,7 +406,8 @@ fn run() -> Result<()> {
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
             Game::Rdr2 => cmd_rdr2_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
-            Game::Gta5(_) | Game::Gta6 => bail!("--replace works for the sounds of GTA IV and Red Dead Redemption 2"),
+            Game::Gta5(_) => cmd_replace_sounds(&game_dir, &path, &replace, save.as_deref(), keys),
+            Game::Gta6 => bail!("--replace works for the sounds of GTA IV, GTA V and Red Dead Redemption 2"),
         },
         Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
@@ -430,7 +438,10 @@ fn run() -> Result<()> {
         Command::Originals { restore, restore_all, yes } => {
             cmd_originals(&game_dir, restore.as_deref(), restore_all, yes)
         }
-        Command::Mods { changes, deep } => cmd_mods(&game_dir, changes, deep, keys),
+        Command::Mods { export: Some(out), .. } => cmd_export_gta6_mods(&game_dir, &out),
+        Command::Mods { install: Some(pack), .. } => cmd_install_gta6_mods(&game_dir, &pack),
+        Command::Mods { changes, deep, .. } => cmd_mods(&game_dir, changes, deep, keys),
+        Command::Defragment { archives } => cmd_defragment(&game_dir, &archives, keys),
         Command::Repack { archive, out, sets, removes } => cmd_repack(&game_dir, &archive, &out, &sets, &removes, keys),
         Command::Search { query, limit, lang } => {
             let lang = match lang.as_deref() {

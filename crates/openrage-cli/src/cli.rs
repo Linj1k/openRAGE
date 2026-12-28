@@ -146,6 +146,8 @@ pub(crate) enum Command {
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
+        /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
+        /// every value of the metadata files would be written the way it is stored.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -153,6 +155,10 @@ pub(crate) enum Command {
         /// as it should, undo the edit and check that the copy is the original again.
         #[arg(long)]
         rebuild: bool,
+        /// GTA VI, with --rebuild or --meta: only check this many files, spread evenly over the
+        /// archives below the path.
+        #[arg(long, value_name = "FILES")]
+        sample: Option<usize>,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
         /// OpenIV openFormats text and read it back, checking that nothing changes; models are
         /// also imported back onto themselves (meshes written anew) and must hold the same
@@ -179,6 +185,8 @@ pub(crate) enum Command {
     /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
     /// original file describes can be used; fields left out of the XML become zero. Of a clip
     /// dictionary, the frames of animations and the timing of clips can change.
+    /// GTA VI (#mt, #map, #typ, #ldbmt, psin, rbf0, …): takes the values of the edited XML, and in
+    /// files whose layout allows it longer texts, added and removed entries of lists.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,
@@ -227,6 +235,15 @@ pub(crate) enum Command {
         /// as in a resource's `stream` folder).
         #[arg(long)]
         stored: bool,
+    },
+    /// Compare two files: their bytes, for GTA VI resources also their parts, flags and name, and
+    /// for metadata the lines of their XML. Each is a virtual path or a file on disk.
+    Compare {
+        a: String,
+        b: String,
+        /// Show at most this many differences of each kind.
+        #[arg(long, default_value_t = 20)]
+        max: usize,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
@@ -433,19 +450,20 @@ pub(crate) enum Command {
         import: Option<PathBuf>,
     },
     /// Replace the meshes of a GTA V (or Red Dead Redemption 2) drawable (.ydr), fragment (.yft: vehicles, their
-    /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
-    /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
+    /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ or glTF (.glb,
+    /// .gltf) model. The model's shaders and textures stay; the file's materials go to the shaders they are named after
+    /// (`name#2`: shader 2, as `model --export` writes them), else in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
     /// wheel (`wheel_lf`) replace its model, other parts move with the body. Dictionaries: parts
     /// named after a drawable (`uppr_000_u`) replace it. Models blended between bones take the
-    /// weights of the original's nearest vertex. A collision file (.ybn) gets the OBJ as its
-    /// collision.
+    /// weights of a glTF whose joints are named like the bones, else those of the original's nearest
+    /// vertex. A collision file (.ybn) gets the OBJ as its collision.
     ///
     /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
     /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
     /// nearest vertex. New textures go into a .wdr itself; those of a .wft or .wdd into the
-    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or one collision of a .wbd:
-    /// --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
+    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or a .wbd: objects named
+    /// after its collisions, others with --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
     /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
     /// running game yet.
     ///
@@ -456,11 +474,12 @@ pub(crate) enum Command {
     /// output file. The OBJ's meshes replace the original's, OBJ materials go to its shaders in
     /// order (--shader: all on one), and --lod adds up to three further detail levels. The drawable
     /// keeps its own textures; those of the OBJ are not used. The new vertices of a skinned drawable
-    /// take the bones and weights of the original's nearest vertex; where several parts of it share
-    /// a shader (the two leaves of a door), all take those of the first part.
+    /// take the bones and weights of a glTF whose joints are named like the bones, else those of the
+    /// original's nearest vertex; where several parts of it share a shader (the two leaves of a
+    /// door), all take those of the first part.
     /// A .yft whose main drawable is its cloth (flags, awnings, tents) is refused.
     ///
-    /// Red Dead Redemption 2 collision (.ybn, written with --out): the OBJ becomes one bound. A
+    /// Red Dead Redemption 2 collision (.ybn): the OBJ becomes one bound. A
     /// collision XML (`<RDR2Bounds type="Composite">`, one bound per layer) instead of the OBJ
     /// gives each layer its own type and include flags (names like `CF_MAP_TYPE_MOVER`, or
     /// numbers), and materials by name (capitals matter: `ROCK` and `rock` are different
@@ -468,16 +487,19 @@ pub(crate) enum Command {
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
     ///
+    /// GTA VI (.#dr, .#ft, .#dd): moves the vertices and texture coordinates to those of an OBJ that
+    /// `openrage model PATH -o x.obj` wrote; their number and the triangles must be the same.
+    ///
     /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
     /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
     /// also with skinned models (ped parts, clothing) and a skeleton of their own. The path only
-    /// names the file; nothing of the original is used. Only written with --out.
+    /// names the file; nothing of the original is used.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
         path: String,
-        /// The OBJ file.
+        /// The model file: .obj, .glb or .gltf (RDR2 also .xml).
         obj: PathBuf,
         /// Write the new drawable to this file.
         #[arg(short, long, required_unless_present = "mods")]
@@ -485,10 +507,10 @@ pub(crate) enum Command {
         /// Put the new drawable into the mods folder in place of the original (can be undone).
         #[arg(long, conflicts_with = "out")]
         mods: bool,
-        /// Put every OBJ material on this shader of the drawable.
+        /// Put every OBJ material on this shader of the drawable (but those named `#n` on shader n).
         #[arg(long)]
         shader: Option<u16>,
-        /// Further detail levels, from closest to furthest (up to three OBJ files).
+        /// Further detail levels, from closest to furthest (up to three model files).
         #[arg(long, num_args = 1)]
         lod: Vec<PathBuf>,
         /// Keep the drawable's textures instead of embedding the ones the OBJ's materials name.
@@ -534,13 +556,19 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         mods: bool,
     },
-    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and optionally export it as glTF (.glb).
+    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd; GTA VI .#dr, .#ft, .#dd) and optionally export it
+    /// as glTF (.glb) or Wavefront OBJ (.obj), which `replace-model` reads again.
     Model {
         /// Virtual path of the model.
         path: String,
-        /// Write the model (the first drawable of a .ydd) as .glb.
+        /// Write the model as .glb (the first drawable of a .ydd) or, all of it with its detail levels and
+        /// pictures beside it, as .obj. Collisions too. GTA VI: an .obj has the vertices to move.
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// Overwrite files that are there already. Without it an export as .obj writes nothing if one of its
+        /// files (.obj, .mtl, pictures, detail levels) would replace another.
+        #[arg(short, long, requires = "export")]
+        force: bool,
         /// Render a preview image (PNG).
         #[arg(long)]
         render: Option<PathBuf>,
@@ -576,7 +604,7 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give sounds of GTA IV and
+    /// optionally export them as WAV, give the sounds of GTA IV, GTA V and
     /// Red Dead Redemption 2 new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
@@ -585,10 +613,11 @@ pub(crate) enum Command {
         /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
-        /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
-        /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
-        /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
-        /// Red Dead Redemption 2: the same for the sounds of an .awc (not streams), stored as PCM or
+        /// GTA IV, GTA V and Red Dead Redemption 2: give sounds the audio of this WAV file (repeatable).
+        /// The sounds of a bank or container are found by the file's name (`doors_0a1b2c3d.wav`, as
+        /// exported, or the sound's name). A streamed sound of GTA IV (radio, cutscenes) takes one file;
+        /// the channels of a GTA V stream are found by name too. GTA V's sounds need mono files.
+        /// Red Dead Redemption 2's streams cannot be changed, and its new sounds are stored as PCM or
         /// ADPCM, as some of the game's own are.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
@@ -645,6 +674,8 @@ pub(crate) enum Command {
         /// Replace or add a texture from a picture (PNG, JPEG, TGA, BMP, WebP) or a DDS file: `name=file` (repeatable).
         /// A picture is resized (--size), given mip levels and compressed (--format); a DDS file is used as it is.
         /// The changed dictionary is written into the mods folder, like OpenIV, unless --save is given.
+        /// GTA VI: only a texture of the same size, format and mip levels; the path can also be a texture
+        /// pool (`x.ttpf`, the name is then the texture's number or key).
         #[arg(long = "set", value_name = "NAME=FILE")]
         sets: Vec<String>,
         /// Remove a texture (repeatable); also written into the mods folder.
@@ -703,8 +734,17 @@ pub(crate) enum Command {
         /// and the contents of entries up to 256 KiB).
         #[arg(long)]
         deep: bool,
+        /// GTA VI: write all changed files to this folder, or to this file if it ends with .zip.
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep"])]
+        export: Option<PathBuf>,
+        /// GTA VI: put the files of such a folder or .zip into the mods folder (one step to undo).
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep", "export"])]
+        install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
+    ///
+    /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
+    /// form (`x.#mt.xml`, `x.#dr.obj`, `x.swf`, a picture for a `.#td`) becomes the game's format again.
     Put {
         /// Local file.
         file: PathBuf,
@@ -762,6 +802,14 @@ pub(crate) enum Command {
         /// Restore without asking (the changes leave the history).
         #[arg(short, long)]
         yes: bool,
+    },
+    /// Write archives in the overlay folder (mods, update or lml/replace) anew without the space that
+    /// replaced and removed files left behind. The old archive is kept for `openrage undo`, so its disk
+    /// space is only free once the history no longer has it.
+    Defragment {
+        /// Archives (virtual paths), e.g. `update/update.rpf`.
+        #[arg(required = true)]
+        archives: Vec<String>,
     },
     /// Rewrite an archive with replaced/added/removed entries, OpenIV style (experimental).
     #[command(hide = true)]

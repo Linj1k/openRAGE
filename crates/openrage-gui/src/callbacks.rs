@@ -539,6 +539,7 @@ pub(crate) fn accent_windows() {
     search_ui::set_accent();
     legend::set_accent();
     dlc_pack_ui::set_accent();
+    replace_model_ui::set_accent();
     oiv_create_ui::set_accent();
     oiv_install_ui::set_accent();
 }
@@ -555,6 +556,7 @@ pub(crate) fn theme_windows(mode: i32) {
     search_ui::set_theme(mode);
     legend::set_theme(mode);
     dlc_pack_ui::set_theme(mode);
+    replace_model_ui::set_theme(mode);
     oiv_create_ui::set_theme(mode);
     oiv_install_ui::set_theme(mode);
 }
@@ -645,6 +647,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_editable(on);
         asi_ui::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
+        replace_model_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
@@ -832,6 +835,8 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
+    ui.on_mods_pack(move |action| with_ui(&w, |ui| mods_pack_ui::ask(ui, &action)));
+    let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
     let w = ui.as_weak();
     ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
@@ -984,8 +989,13 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" => {
-            row_view_action(ui, row, action)
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import"
+        | "replace-model" => row_view_action(ui, row, action),
+        "import-as" => row_import_as(ui, row),
+        "defragment" => {
+            if let Some(vpath) = row_vpath(row) {
+                defragment_ui::start(ui, vpath);
+            }
         }
         "xml-view" => {
             if let Some(vpath) = row_vpath(row) {
@@ -1064,6 +1074,7 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
         "openformats-import" => openformats_ui::import(ui),
+        "replace-model" => replace_model_ui::open(ui),
         _ => {}
     }
 }
@@ -1084,11 +1095,25 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
     let Some(vpath) = row_vpath(row) else { return };
     match export {
         Export::Gltf => row_export_gltf(ui, row),
+        Export::Obj if !openrage_app::gta6::geometry::is_model(&vpath) => replace_model_ui::export_obj(ui, vpath),
         Export::OpenFormats => openformats_ui::export(ui, vpath),
         Export::Xml => export_xml(ui, vpath),
-        Export::Text => export_text_table(ui, vpath),
+        Export::Text => export_text(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+        Export::Png | Export::Dds | Export::Wav | Export::Obj => {
+            batch_ui::extract_as(ui, export.batch().unwrap_or_default())
+        }
+    }
+}
+
+/// "Import XML…" or "Import text…" on the file of `row`.
+fn row_import_as(ui: &AppWindow, row: usize) {
+    let how = with_app(|a| {
+        let listing = a.listing.as_ref()?;
+        import_as::of(listing, listing.items.get(*a.visible.get(row)?)?)
+    });
+    if let (Some(how), Some(vpath)) = (how, row_vpath(row)) {
+        import_as::import(ui, vpath, how);
     }
 }
 

@@ -14,11 +14,14 @@ pub(crate) enum Export {
     Dds,
     /// A model as glTF (`.glb`).
     Gltf,
+    /// A model or collision as Wavefront OBJ (`.obj`), which "Replace model from file" reads back; of GTA VI
+    /// one whose changed shape can be imported again.
+    Obj,
     /// OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`, `.otd`).
     OpenFormats,
     /// Binary metadata as XML.
     Xml,
-    /// A text table as text (`.oxt`, `.txt`).
+    /// A file with a text form as text: text tables (`.oxt`, `.txt`), and GTA IV's placements, animations, …
     Text,
     /// A Scaleform movie as `.swf`.
     Swf,
@@ -33,6 +36,7 @@ impl Export {
             Self::Png => "export:png",
             Self::Dds => "export:dds",
             Self::Gltf => "export:gltf",
+            Self::Obj => "export:obj",
             Self::OpenFormats => "export:openformats",
             Self::Xml => "export:xml",
             Self::Text => "export:text",
@@ -52,6 +56,7 @@ impl Export {
             Self::Png => Some("png"),
             Self::Dds => Some("dds"),
             Self::Gltf => Some("glb"),
+            Self::Obj => Some("obj"),
             Self::Xml => Some("xml"),
             Self::Wav => Some("wav"),
             Self::OpenFormats => Some("openformats"),
@@ -60,8 +65,17 @@ impl Export {
     }
 }
 
-const ALL: [Export; 8] =
-    [Export::Png, Export::Dds, Export::Gltf, Export::OpenFormats, Export::Wav, Export::Xml, Export::Text, Export::Swf];
+const ALL: [Export; 9] = [
+    Export::Png,
+    Export::Dds,
+    Export::Gltf,
+    Export::Obj,
+    Export::OpenFormats,
+    Export::Wav,
+    Export::Xml,
+    Export::Text,
+    Export::Swf,
+];
 
 /// What a file of the list can be exported to. Folders and archives have none of their own (their "Export to"
 /// menu converts what they hold); nor have files removed by a mod, the entries of an opened audio container (they have
@@ -88,9 +102,15 @@ impl Export {
         match self {
             Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
+            Self::Obj => {
+                let resource = item.kind == ItemKind::Resource;
+                openrage_app::gta6::geometry::is_model(&item.name)
+                    || (resource && openrage_app::obj::export::can_export(&item.name))
+            }
             Self::OpenFormats => has_openformats(listing, item),
             Self::Xml => is_meta_file(item) || crate::navigate::text_form_of(item).is_some() || has_clip_xml(item),
-            Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+            // (GTA V's path nodes and navigation meshes have XML as their text.)
+            Self::Text => text_file(&item.name).is_some_and(|t| t.text_extension() != "xml"),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
             Self::Wav => Kind::of(&item.name) == Some(Kind::Audio),
         }

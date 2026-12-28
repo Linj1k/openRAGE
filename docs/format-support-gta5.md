@@ -24,25 +24,25 @@ holds the same.
 
 | Format | Read | Edit | Import | Create | Where |
 |---|---|---|---|---|---|
-| Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`) |
+| Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`, `defragment`) |
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
 | Textures `.ytd` | ✅ | ✅ | ✅ DDS, `.otd` | – | GUI, CLI (`textures --set/--remove`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
-| Props `.ydr` | ✅ | textures | ✅ OBJ, `.odr` | – | GUI (openFormats; OBJ with the OBJ tools plugin), CLI (`replace-model`, `import-openformats`) |
-| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, `.oft` | – | as `.ydr` |
-| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, `.odd` | – | as `.ydr` |
-| Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ | – | CLI (`replace-model`, `--collision`) |
-| Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | – | ✅ XML | – | reading GUI and CLI; import CLI (`import-xml`), `.oiv` packages |
-| `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | – | ✅ XML | – | as above |
-| `.ymt` and others in RBF | ✅ XML | – | ✅ XML | – | GUI (Replace… with the XML), CLI (`import-xml`) |
+| Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
+| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
+| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
+| Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model`, `--collision`) |
+| Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
+| `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
+| `.ymt` and others in RBF | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | Text files (`.meta`, `.xml`, `.dat`, …) | ✅ | ✅ | – | ✅ | GUI editor, CLI (`put`) |
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | – | – | GUI editor; reading also CLI (`text`) |
-| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; export CLI |
+| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
 | Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
-| Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Replace… with the XML), CLI (`clips`, `xml`, `import-xml`) |
-| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Replace… with the XML), CLI (`text`) |
-| Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Replace… with the XML), CLI (`text`) |
+| Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
+| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
+| Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
 | Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
 | Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
@@ -53,6 +53,39 @@ holds the same.
 
 Any file can also be replaced as a whole with one made by another program
 (`openrage put`, or by dropping it on the explorer).
+
+## Models out and in again
+
+In the explorer: **Export to glTF…** or **Export to OBJ…**, change the model in
+Blender or another program, then **Replace model from file…** (all three in the
+context menu of the file). On the command line:
+
+```sh
+openrage model <path> -o model.obj          # or model.glb
+openrage replace-model <path> model.obj --mods
+```
+
+- Keep the names of the materials (`name#2` is shader 2 of the model) and of the
+  objects (bones, drawables of a dictionary); numbers programs add to a name
+  (`.001`) do not matter. What has no such name goes to the shaders in order.
+- glTF also carries bone weights: vertices keep them when the joints are named
+  like the model's bones. An OBJ has none; its vertices take those of the
+  original's nearest vertex. Vertex colours are in both.
+- An export as OBJ keeps other files of the same names, such as an edited
+  picture: the window writes into a new folder beside them, the command line
+  writes nothing (`--force` overwrites them).
+- An OBJ holds one detail level: the others are written beside it as
+  `name_lod1.obj` and so on, the collision of a `.ydr` or `.wft` as
+  `name_collision.obj`. The window picks them up with the file.
+- A `.glb` is the model as the viewer shows it, in its closest detail level.
+- Meshes with the same material become one mesh.
+- Of a streamed ped's `.yft` the viewer shows the body, which is in `.ydd` files:
+  replace those.
+- glTF files may use separate buffers and pictures next to them, but no
+  compressed geometry (Draco, meshopt); morph targets and animations are not read.
+
+This works for GTA V, GTA IV and Red Dead Redemption 2. Of GTA VI's models only the
+vertices can be moved ([more](format-support-gta6.md)).
 
 ## Measured
 
@@ -99,6 +132,14 @@ text formats can name other parameter values, but these are not taken over yet
 `.ydd` takes the drawables named in the import, the others stay; no drawable can
 be added. Meshes whose bones the skeleton does not have are refused.
 
+**Defragment.** Editing an archive appends and leaves the replaced data in the
+file. "Defragment" in the context menu of an archive in the `mods` folder, or
+`openrage defragment update/update.rpf`, writes it anew without that, also the archives
+inside it that were edited. `.oiv` packages can ask for it. Every entry
+is compared with the old archive before the new one takes its place. The old one
+is kept for undo, so its disk space is only free once that change is no longer in
+the history. The game's own archives are never written this way.
+
 **Collisions.** One mesh with at most 32,767 triangles. It replaces the whole
 collision, boxes, spheres and capsules included. The corners are rounded to a
 grid over the size of the whole collision, so triangles smaller than its step
@@ -106,7 +147,8 @@ vanish without a message.
 
 **Metadata.** Only structures the original file describes can be used: a
 `.ytyp` without interiors cannot get one. Use a file that has what you need as
-the template. Fields left out of the XML become zero. A file holding something
+the template. Fields left out of the XML become zero; XML with an `<error>` in it,
+which marks what could not be exported, is refused. A file holding something
 its XML does not show is refused before anything is written. The encrypted list
 the game's files carry at the end of their header is left out when the data
 changes; CodeWalker's files do not have it either.
@@ -121,8 +163,11 @@ search grid is refused.
 
 **Animations.** An animation takes new frames, more or fewer of them, for the tracks (bones) it has; a clip takes new
 start, end and speed. Animations have no name in the file and go by their hash. New clips, animations and tracks are
-refused, and so is an animation that does not fit into the pages the file can still get. A clip's tags and
-properties are not in the XML; they stay as they are.
+refused, and so is an animation that does not fit into the pages the file can still get: in 311 of the 24,945
+files of the Legacy edition there is no room for even their first animation written anew. A full file gets a
+larger memory page, of up to 512 KB: that size is common in the game's other resources, but its own clip
+dictionaries stop at 256 KB, and this was not tried in the game. A clip's tags and properties are not in the
+XML; they stay as they are.
 
 **Flash.** An editor that drops the tags only Scaleform knows (from 1000 on) would break the movie; such a `.swf` is
 refused.
@@ -131,13 +176,12 @@ refused.
 
 ## What is missing, by value for modding
 
-1. **Editing metadata in the explorer.** The writer is there, the explorer only shows the XML.
-2. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
+1. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
    (needed to add entities or interiors to a file that describes none).
-3. **Streamed audio** in `.awc` (radio, music).
-4. **Animations `.ycd`** with new clips and tracks.
-5. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
-6. **Shader parameters** from openFormats, and models with shaders the template lacks.
-7. **Particles `.ypt`:** the effects themselves.
-8. **Audio data `.rel`:** many types are still unknown fields.
-9. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.
+2. **Streamed audio** in `.awc` (radio, music).
+3. **Animations `.ycd`** with new clips and tracks.
+4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
+5. **Shader parameters** from openFormats, and models with shaders the template lacks.
+6. **Particles `.ypt`:** the effects themselves.
+7. **Audio data `.rel`:** many types are still unknown fields.
+8. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.

@@ -47,8 +47,8 @@ pub struct Document {
     /// navigation meshes) shown as text: its original bytes.
     /// Saving converts the text back; unchanged lines keep their bytes.
     pub text_form: Option<Vec<u8>>,
-    /// Metadata of Red Dead Redemption 2 shown as XML: its original bytes.
-    pub metadata: Option<Vec<u8>>,
+    /// Binary metadata shown as XML that can be put back: the file it came from.
+    pub metadata: Option<Original>,
     /// Other ways to show the same file, (label, text), the first shown first;
     /// empty for one way only. The window offers a choice between them.
     pub views: Vec<(String, String)>,
@@ -111,9 +111,8 @@ impl Document {
     /// A read-only view of text converted from a binary file (e.g. metadata as XML).
     pub fn converted(vpath: String, text: String, format: &str) -> Self {
         let name = format!("{} (XML)", vpath.rsplit('/').next().unwrap_or(&vpath));
-        let locked_reason = format!(
-            "Converted from {format} for viewing; it cannot be saved back yet. Use Export XML… to keep a copy."
-        );
+        let locked_reason =
+            format!("Converted from {format} for viewing; it cannot be saved back. Use Export to XML… to keep a copy.");
         Self {
             vpath,
             name,
@@ -189,9 +188,8 @@ impl Document {
         Self::from_table(vpath.to_owned(), Kind::Yldb, &data).map_err(anyhow::Error::msg)
     }
 
-    /// Metadata of Red Dead Redemption 2 as editable XML; saving puts it back
-    /// into `original`, the file it came from.
-    pub fn rdr2_metadata(vpath: String, text: String, format: &str, original: Vec<u8>) -> Self {
+    /// Binary metadata as editable XML; saving puts it back into `original`, the file it came from.
+    pub fn metadata(vpath: String, text: String, format: &str, original: Original) -> Self {
         Self { locked_reason: String::new(), metadata: Some(original), ..Self::converted(vpath, text, format) }
     }
 
@@ -254,8 +252,12 @@ impl Document {
             return Ok(new.unwrap_or_else(|| original.clone()));
         }
         if let Some(original) = &self.metadata {
-            return openrage_app::rdr2::metadata::from_xml(original, &String::from_utf8_lossy(&bytes))
-                .map_err(|e| format!("{e:#}"));
+            let xml = String::from_utf8_lossy(&bytes);
+            let new = match original {
+                Original::File(file) => file.with_xml(&xml),
+                Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
+            };
+            return new.map_err(|e| format!("{e:#}"));
         }
         match self.table {
             Some(kind) => texttable::from_text(kind, &String::from_utf8_lossy(&bytes)).map_err(|e| format!("{e:#}")),
@@ -277,6 +279,14 @@ impl Document {
         }
         out
     }
+}
+
+/// The metadata file that edited XML is put back into, by the game whose format it has.
+pub enum Original {
+    /// Of GTA V or Red Dead Redemption 2, written anew.
+    File(openrage_app::metadata::Original),
+    /// Of GTA VI, whose values are changed in place.
+    Gta6(Vec<u8>),
 }
 
 thread_local! {
@@ -319,6 +329,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
 /// Sets the initial look and content of a new editor window.
 fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     win.set_overlay_folder(crate::overlay_name().into());
+    win.set_single_files(crate::is_gta6());
     win.set_write_in_game(crate::writes_in_game());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(win);

@@ -33,7 +33,7 @@ enum Names {
 /// The file `original` with the data of `xml`: its own XML ([`to_xml`]) with changes.
 pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>, RbfError> {
     let root = parse(original)?;
-    if original.get(4..8) == Some(&WIDE) {
+    if is_wide(original) {
         return Err(RbfError::NotWritable("GTA VI's files of this kind can only be read"));
     }
     let names = [Names::ByName, Names::ByNameAndType].into_iter().find(|&names| {

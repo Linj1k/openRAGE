@@ -143,6 +143,7 @@ check_stats! {
         mismatch: usize,
         bad: usize,
         partly: usize,
+        full: usize,
         joined: usize,
     }
 }
@@ -217,7 +218,8 @@ fn check_ycd_writer(a: &Rpf7, id: EntryId, p: &str, s: &mut AnimStats) {
     match checked {
         Ok(c) => {
             s.anims += c.animations;
-            s.partly += usize::from(!c.all);
+            s.partly += usize::from(!c.all && c.animations > 0);
+            s.full += usize::from(!c.all && c.animations == 0);
             s.joined += usize::from(c.joined);
         }
         Err(e) => s.errors.push(format!("{p}: {e}")),
@@ -233,10 +235,11 @@ pub(crate) fn cmd_verify_animations_rebuild(game_dir: &Path, within: &str, keys:
     print_failures(&errors, 40);
     outln!(
         "{} clip dictionaries unchanged by their XML, {} animations written anew (in {} files only the first, as not all \
-         fit at once; in {} the last pages were joined); {} errors ({:.1}s)",
+         fit at once; none in {}, which are full; in {} the last pages were joined); {} errors ({:.1}s)",
         t.files - errors.len().min(t.files),
         t.anims,
         t.partly,
+        t.full,
         t.joined,
         errors.len(),
         started.elapsed().as_secs_f32()

@@ -221,10 +221,10 @@ pub fn swf_to_gfx(swf: &[u8], original: &[u8]) -> Result<Vec<u8>, MediaError> {
         return Err(MediaError::Invalid("packed with LZMA, which the game cannot read: save it with zlib".into()));
     }
     let (tags, ended) = own_tags(swf)?;
-    if !ended {
+    let (before, whole) = own_tags(original)?;
+    if whole && !ended {
         return Err(MediaError::Invalid("the Flash file ends too early".into()));
     }
-    let before = own_tags(original)?.0;
     let count = |tags: &[u16], code: u16| tags.iter().filter(|&&t| t == code).count();
     let lost: usize = before.chunk_by(|a, b| a == b).map(|c| c.len().saturating_sub(count(&tags, c[0]))).sum();
     if lost > 0 {
