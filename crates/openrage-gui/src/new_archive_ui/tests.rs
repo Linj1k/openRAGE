@@ -135,3 +135,24 @@ fn an_empty_and_a_packed_archive_are_written_in_the_background() {
     assert!(ui.get_busy());
     wait_for(packed);
 }
+
+#[test]
+fn an_archive_is_created_in_the_open_folder_and_selected() {
+    let s = game_folder();
+    s.write("game/x64/a.txt", b"");
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    crate::callbacks::wire_archive(&ui);
+    navigate_now(&ui, "x64", true);
+    folder_action(&ui, "new-archive");
+    assert!(ui.get_prompt_visible());
+    assert_eq!(ui.get_prompt_value(), "new.rpf");
+    archive_ops::prompt_accepted(&ui, "mine");
+    assert_eq!(ui.get_status(), "Unlock editing first.");
+    ui.set_edit_mode(true);
+    folder_action(&ui, "new-archive");
+    archive_ops::prompt_accepted(&ui, "mine");
+    assert!(game_path(&s).join("mods/x64/mine.rpf").is_file());
+    assert!(!game_path(&s).join("x64/mine.rpf").exists());
+    with_app(|a| assert_eq!(a.listing.as_ref().unwrap().items[a.selected.unwrap()].name, "mine.rpf"));
+}

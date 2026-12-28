@@ -100,6 +100,10 @@ pub(crate) enum Prompt {
     NewFolder {
         dir: String,
     },
+    /// An empty archive in the open folder or archive `dir`.
+    NewArchive {
+        dir: String,
+    },
     /// A folder on disk: renaming the file or folder at `path`.
     DiskRename {
         path: PathBuf,
@@ -263,6 +267,7 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 text.split('/').next().map(str::to_owned),
             );
         }
+        Some(Prompt::NewArchive { dir }) => new_archive_ui::create_here(ui, &dir, text),
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
         Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}

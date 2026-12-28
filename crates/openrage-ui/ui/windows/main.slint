@@ -1764,6 +1764,12 @@ export component AppWindow inherits Window {
         }
     }
 
+    function new-archive-action() {
+        if (root.can-new-folder && root.editing()) {
+            root.folder-action("new-archive");
+        }
+    }
+
     function copy-action() {
         if (root.can-copy) {
             root.folder-action("copy");
@@ -2036,6 +2042,13 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + Shift + N);
                 enabled: root.can-new-folder && root.can-change;
                 activated => { root.new-folder-action(); }
+            }
+            MenuItem {
+                title: @tr("New archive here…");
+                icon: @image-url("../icons/menu/archive.svg");
+                shortcut: @keys(Control + N);
+                enabled: root.can-new-folder && root.can-change;
+                activated => { root.new-archive-action(); }
             }
             MenuItem {
                 title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
@@ -3391,6 +3404,12 @@ export component AppWindow inherits Window {
                                                 enabled: root.can-change;
                                                 activated => { root.new-folder-action(); }
                                             }
+                                            if root.can-new-folder: MenuItem {
+                                                title: @tr("New archive here…");
+                                                icon: @image-url("../icons/menu/archive.svg");
+                                                enabled: root.can-change;
+                                                activated => { root.new-archive-action(); }
+                                            }
                                             if root.can-import || root.audio-mode-folder: MenuItem {
                                                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
                                                 icon: @image-url("../icons/menu/import.svg");
@@ -4698,6 +4717,10 @@ export component AppWindow inherits Window {
             Row {
                 Text { text: "Ctrl+C · Ctrl+X · Ctrl+V"; color: Theme.text-muted; }
                 Text { text: @tr("Copy · cut · paste files and folders"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+N · Ctrl+Shift+N"; color: Theme.text-muted; }
+                Text { text: @tr("New archive · new folder"); color: Theme.text; }
             }
             Row {
                 Text { text: "Ctrl+Z"; color: Theme.text-muted; }

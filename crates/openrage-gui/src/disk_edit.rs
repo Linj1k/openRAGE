@@ -44,10 +44,15 @@ pub(crate) fn show_selection(ui: &AppWindow) {
 
 /// The folder on disk on show, if it can take new files and folders.
 fn shown_folder() -> Option<PathBuf> {
-    with_app(|a| match a.listing.as_ref().filter(|l| trash_ui::on_disk(l)).map(|l| &l.location) {
-        Some(Location::Disk(dir)) => Some(dir.clone()),
+    with_app(|a| a.listing.as_ref().and_then(shown_folder_of))
+}
+
+/// The folder on disk `listing` shows, if it can take new files and folders.
+pub(crate) fn shown_folder_of(listing: &Listing) -> Option<PathBuf> {
+    match &listing.location {
+        Location::Disk(dir) if trash_ui::on_disk(listing) => Some(dir.clone()),
         _ => None,
-    })
+    }
 }
 
 /// Whether the folder on show is on disk (the toolbar's actions go here instead of into an archive).
