@@ -162,3 +162,49 @@ fn a_copy_keeps_the_alignment_of_the_original() {
     assert_eq!(fix_mod(8, 0x1008, 0x2000), 8);
     assert_eq!(fix_mod(9, 0x1008, 0x2000), 24);
 }
+
+/// The sample with a second reference to every dictionary and rule, as the game's files have: without it the whole
+/// synthetic file counts as one block.
+fn separate_blocks() -> Ypt {
+    let mut res = sample_file();
+    for (i, to) in [0x100u64, 0x200, 0x300, 0x400, 0x600, 0x800].into_iter().enumerate() {
+        let at = 0x1F80 + 8 * i;
+        res.system[at..at + 8].copy_from_slice(&(0x5000_0000 + to).to_le_bytes());
+    }
+    Ypt::new(&res).unwrap()
+}
+
+#[test]
+fn copies_are_independent_and_an_effect_can_point_at_them() {
+    let mut y = separate_blocks();
+    y.clone_rule(Kind::Emitters, "emit", "emit2").unwrap();
+    y.clone_rule(Kind::Particles, "part", "part2").unwrap();
+    y.clone_effect("fx", "fx2", &[(0, Some("emit2".into()), Some("part2".into()))]).unwrap();
+    let copy = y.find(Kind::Particles, "part2").unwrap();
+    let edit = KeyEdit::parse("ptxu_Colour:m_rgbaMinKFP=0:0;0.5:0").unwrap();
+    y.edit_keys(Kind::Particles, copy, &edit).unwrap();
+
+    let model = ypt_model::parse(&y.to_resource()).unwrap();
+    let red = |name: &str| {
+        let particle = model.particles.iter().find(|p| p.name == name).unwrap();
+        particle.behaviours[0].keyframes[0].keys[0].value[0]
+    };
+    assert_eq!((red("part"), red("part2")), (1.0, 0.0));
+    for (effect, emitter, particle) in [("fx", "emit", "part"), ("fx2", "emit2", "part2")] {
+        let event = &model.effects.iter().find(|e| e.name == effect).unwrap().events[0];
+        assert_eq!(model.emitters[event.emitter.unwrap()].name, emitter);
+        assert_eq!(model.particles[event.particle.unwrap()].name, particle);
+    }
+}
+
+#[test]
+fn a_copy_cannot_take_the_name_of_another_rule() {
+    let mut y = separate_blocks();
+    y.clone_rule(Kind::Particles, "part", "part2").unwrap();
+    let rules = y.rules(Kind::Particles).unwrap();
+    for name in ["part2", "part"] {
+        assert!(y.clone_rule(Kind::Particles, "part", name).is_err(), "{name}");
+    }
+    assert!(y.clone_effect("fx", "fx", &[]).is_err());
+    assert_eq!(y.rules(Kind::Particles).unwrap(), rules);
+}

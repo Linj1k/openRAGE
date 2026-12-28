@@ -87,6 +87,10 @@ impl Ypt {
     /// An independent copy of a rule under a new name, registered in its dictionary. Returns its address.
     pub fn clone_rule(&mut self, kind: Kind, src: &str, new: &str) -> Result<usize> {
         let off = self.find(kind, src)?;
+        // registering under a taken name would drop the rule that has it from its dictionary
+        if self.find(kind, new).is_ok() {
+            return err(format!("{kind:?}: '{new}' already exists"));
+        }
         let start = self.block(off).0;
         let new_off = *self
             .clone_blocks(&[off], None)
