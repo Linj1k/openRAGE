@@ -90,7 +90,7 @@ impl KeyEdit {
     }
 
     /// The keys of `list` after the edit: one group of values changes every key, several replace the list.
-    fn keys_for(&self, list: &KeyframeList) -> Vec<Key> {
+    pub(super) fn keys_for(&self, list: &KeyframeList) -> Vec<Key> {
         if self.keys.len() == 1 && !list.keys.is_empty() {
             return list
                 .keys
@@ -100,6 +100,18 @@ impl KeyEdit {
         }
         let base = list.keys.first().map(|k| k.value).unwrap_or([0.0; 4]);
         self.keys.iter().map(|(t, v)| Key { time: *t, value: self.apply(base, v) }).collect()
+    }
+
+    /// The curve written into the baked rows, and how many of its channels. A new curve is baked from the keys
+    /// `new` of the list, so that values not given are the same in both; one group of values changes only the
+    /// channels it has.
+    pub(super) fn baked_keys(&self, new: &[Key]) -> (Vec<Key>, usize) {
+        let given = self.keys.iter().map(|(_, v)| v.len()).max().unwrap_or(0);
+        if self.keys.len() > 1 {
+            return (new.to_vec(), given);
+        }
+        let value = |v: &[f32]| std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0));
+        (self.keys.iter().map(|(t, v)| Key { time: *t, value: value(v) }).collect(), given)
     }
 }
 
@@ -158,7 +170,12 @@ fn parse_key(part: &str, spec: &str) -> Result<(f32, Vec<f32>)> {
         None => (0.0, part),
     };
     let values: std::result::Result<Vec<f32>, _> = values.split(',').map(|x| x.trim().parse::<f32>()).collect();
-    Ok((time, values.map_err(|_| EditError(format!("bad value in '{spec}'")))?))
+    let values = values.map_err(|_| EditError(format!("bad value in '{spec}'")))?;
+    // `NaN` and `inf` parse as numbers, but the game has no use for them
+    if !values.iter().all(|v| v.is_finite()) {
+        return err(format!("values have to be finite numbers: {spec}"));
+    }
+    Ok((time, values))
 }
 
 fn check_keys(keys: &[(f32, Vec<f32>)], spec: &str) -> Result<()> {
@@ -241,14 +258,9 @@ impl Ypt {
         }
     }
 
-    /// The edit written into every baked table of a particle rule.
-    fn bake_edit(&mut self, rule: usize, row: usize, edit: &KeyEdit) {
-        let keys: Vec<Key> = edit
-            .keys
-            .iter()
-            .map(|(t, v)| Key { time: *t, value: std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0)) })
-            .collect();
-        let given = edit.keys.iter().map(|(_, v)| v.len()).max().unwrap_or(0);
+    /// The edit written into every baked table of a particle rule; `new` are the keys of the list after it.
+    fn bake_edit(&mut self, rule: usize, row: usize, edit: &KeyEdit, new: &[Key]) {
+        let (keys, given) = edit.baked_keys(new);
         for table in self.baked_tables(rule) {
             self.bake(table + row * 16 * 8, &keys, given, edit.mul);
         }
@@ -288,7 +300,7 @@ impl Ypt {
             && lists.iter().zip(&new).any(|(l, keys)| l.keys != *keys)
             && let Some(row) = baked_row(prop)
         {
-            self.bake_edit(rule, row, edit);
+            self.bake_edit(rule, row, edit, &new[0]);
         }
         let mut written = 0;
         for (list, keys) in lists.iter().zip(&new) {

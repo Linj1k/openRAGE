@@ -135,3 +135,21 @@ fn applying_the_keys_a_file_has_leaves_their_bytes_alone() {
     y.edit_keys(Kind::Particles, rule, &again).unwrap();
     assert_eq!(colour_key_bytes(&y, 4), before);
 }
+
+#[test]
+fn values_that_are_not_finite_are_refused() {
+    for spec in ["a:m_bKFP=NaN", "a:m_bKFP=1,inf", "a:m_bKFP*=-inf", "a:m_bKFP=0:1;1:1e39", "a:m_bKFP=NaN:1"] {
+        assert!(KeyEdit::parse(spec).is_err(), "{spec}");
+    }
+}
+
+#[test]
+fn the_baked_curve_fills_missing_values_as_the_key_list_does() {
+    let (_, res) = edited();
+    let list = ypt_model::parse(&res).unwrap().particles[0].behaviours[0].keyframes[0].clone();
+    let edit = KeyEdit::parse("ptxu_Colour:m_rgbaMinKFP=0:1,0.5,0.25,1;1:0.5").unwrap();
+    let new = edit.keys_for(&list);
+    let (baked, given) = edit.baked_keys(&new);
+    assert_eq!(given, 4);
+    assert_eq!(sample(&baked, 1.0), new[1].value.to_vec());
+}
