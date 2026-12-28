@@ -233,11 +233,20 @@ pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
+/// The path of a new folder as typed, which may have several levels (`a\b\c` or `a/b/c`).
+fn folder_path(text: &str) -> Option<String> {
+    let parts: Vec<&str> = text.trim_end_matches(['/', '\\']).split(['/', '\\']).map(str::trim).collect();
+    parts.iter().all(|p| valid_name(p)).then(|| parts.join("/"))
+}
+
 pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
-    if !valid_name(text) {
+    let new_folder = with_app(|a| matches!(a.prompt, Some(Prompt::NewFolder { .. } | Prompt::DiskFolder { .. })));
+    let name = if new_folder { folder_path(text) } else { valid_name(text).then(|| text.to_owned()) };
+    let Some(name) = name else {
         ui.set_status(format!("\"{text}\" is not a valid name.").into());
         return;
-    }
+    };
+    let text = name.as_str();
     ui.set_prompt_visible(false);
     match with_app(|a| a.prompt.take()) {
         Some(Prompt::Rename { vpath }) => {
@@ -251,7 +260,7 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 ui,
                 vec![(path, OpTarget::Op(Op::CreateDir))],
                 format!("Created folder {text}"),
-                Some(text.to_owned()),
+                text.split('/').next().map(str::to_owned),
             );
         }
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),

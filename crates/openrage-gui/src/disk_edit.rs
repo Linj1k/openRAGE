@@ -84,14 +84,15 @@ pub(crate) fn ask_rename(ui: &AppWindow) {
     archive_ops::open_prompt(ui, archive_ops::Prompt::DiskRename { path }, "Rename to", &item.name);
 }
 
-/// Creates the folder `name` in `dir`, then shows it selected.
+/// Creates the folder `name` in `dir`, which may be several levels (`a/b`), then shows the first one selected.
 pub(crate) fn create_folder(ui: &AppWindow, dir: &Path, name: &str) {
     if needs_edit_mode(ui) {
         return;
     }
     let status = format!("Created folder {name}");
     let result = change(&dir.join(name), |game| disk::create_folder(game, dir, name, &status));
-    finish(ui, result.map(|()| (status, name.to_owned())));
+    let first = name.split('/').next().unwrap_or(name).to_owned();
+    finish(ui, result.map(|()| (status, first)));
 }
 
 /// Renames the file or folder at `path` to `name`, then shows it selected.
