@@ -40,15 +40,23 @@ pub fn cache_root() -> Option<PathBuf> {
 /// are all made on this computer, and those of an older version are made again.
 const GTA6_LOOK: &str = "2";
 
-/// Removes GTA VI's pictures that show the models as an older version drew them.
+/// The same for GTA IV's vehicles (2: with their signs and liveries).
+const GTA4_LOOK: &str = "2";
+
+/// Removes the pictures that show the models as an older version drew them.
 fn drop_outdated(root: &Path) {
-    let pictures = root.join("gta6");
+    drop_older(&root.join("gta6"), GTA6_LOOK, &Category::ALL);
+    drop_older(&root.join("gta4"), GTA4_LOOK, &[Category::Vehicles]);
+}
+
+/// Removes the pictures of `categories` below a game's folder, unless they were made with `look`.
+fn drop_older(pictures: &Path, look: &str, categories: &[Category]) {
     let mark = pictures.join("look");
-    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(GTA6_LOOK) {
-        for category in super::Category::ALL {
+    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
+        for category in categories {
             let _ = std::fs::remove_dir_all(pictures.join(category.key()));
         }
-        let _ = std::fs::write(mark, GTA6_LOOK);
+        let _ = std::fs::write(mark, look);
     }
 }
 
@@ -201,4 +209,34 @@ pub fn encode_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     encoder.set_compression(png::Compression::High);
     encoder.write_header()?.write_image_data(rgba)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pictures_of_an_older_look_are_removed() {
+        let root = std::env::temp_dir().join(format!("openrage-thumbs-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let picture = |game, category| root.join(relative_path(game, category, "mule"));
+        let draw = |game, category| {
+            let file = picture(game, category);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"webp").unwrap();
+        };
+        for category in [Category::Vehicles, Category::Peds] {
+            draw("gta4", category);
+            draw("gta5", category);
+        }
+        drop_outdated(&root);
+        assert!(!picture("gta4", Category::Vehicles).exists());
+        assert!(picture("gta4", Category::Peds).exists());
+        assert!(picture("gta5", Category::Vehicles).exists());
+        // Those made since stay.
+        draw("gta4", Category::Vehicles);
+        drop_outdated(&root);
+        assert!(picture("gta4", Category::Vehicles).exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

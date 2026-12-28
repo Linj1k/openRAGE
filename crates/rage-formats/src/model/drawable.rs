@@ -198,6 +198,9 @@ pub mod param {
 
     /// `TextureSampler`: the base colour (GTA IV).
     pub const TEXTURE_SAMPLER: u32 = 0x2b5170fd;
+    /// `TextureSampler2`: signs, liveries and badges over the paint of a GTA IV vehicle
+    /// (`gta_vehicle_paint3`), on the second UV set. Other games' shaders use the name for other things.
+    pub const TEXTURE_SAMPLER2: u32 = 0x05645204;
 
     /// RDR2 `lyr0DiffuseTex`: the colour of the first layer of layered
     /// shaders (`standard_vehicle_2lyr`, …). With a tint palette it holds a
@@ -466,11 +469,19 @@ impl Shader {
     }
 
     /// A second colour layer drawn over the base colour with its alpha, on
-    /// the second UV set (vehicle liveries and signs: `DiffuseTex2`), or the
-    /// second layer of GTA VI's layered shaders, on the first.
+    /// the second UV set (vehicle liveries and signs: `DiffuseTex2`, in GTA
+    /// IV `TextureSampler2`), or the second layer of GTA VI's layered
+    /// shaders, on the first.
     pub fn overlay_texture(&self) -> Option<&str> {
-        let overlay = self.sampler(param::DIFFUSE_TEX2).or_else(|| self.sampler(param::DIFFUSE_SAMPLER2));
+        let overlay = self.overlay_params().iter().find_map(|&h| self.sampler(h));
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
+    }
+
+    /// The parameters that hold the shader's second colour layer on the
+    /// second UV set ([`Self::overlay_texture`]); the first bound one wins.
+    pub fn overlay_params(&self) -> &'static [u32] {
+        const ALL: [u32; 3] = [param::DIFFUSE_TEX2, param::DIFFUSE_SAMPLER2, param::TEXTURE_SAMPLER2];
+        if crate::shaders::is_gta4_paint(self.name_hash) { &ALL } else { &ALL[..2] }
     }
 
     /// The colours repeated over ground (RDR2 terrain).
