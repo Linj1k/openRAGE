@@ -3,7 +3,7 @@
 
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Button, CopyText, EditModeStrip, UnlockDialog, WindowFooter } from "../widgets.slint";
+import { AccentButton, Button, CopyText, Dialog, EditModeStrip, UnlockDialog, WindowFooter } from "../widgets.slint";
 
 /// A line of the values list: a heading (what the values are) or one keyframe (a point of the curve).
 export struct ParticleRow {
@@ -28,7 +28,10 @@ export struct ParticleItem {
 component Cell inherits Rectangle {
     in property <string> value;
     in property <bool> enabled: true;
-    callback edited(string);
+    /// The text was entered; false when it is not a value.
+    callback edited(string) -> bool;
+    /// Ctrl+S in the field, after its text was taken.
+    callback save-asked();
     width: 78px;
     height: 28px;
     border-radius: Theme.radius-s;
@@ -46,6 +49,15 @@ component Cell inherits Rectangle {
         font-size: Theme.font-body;
         single-line: true;
         accepted => { root.edited(self.text); }
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text.to-lowercase() == "s") {
+                if (self.text == root.value || root.edited(self.text)) {
+                    root.save-asked();
+                }
+                return accept;
+            }
+            reject
+        }
     }
     // Leaving the field applies it too.
     changed input-focus => { if (!root.input-focus && input.text != root.value) { root.edited(input.text); } }
@@ -124,7 +136,9 @@ export component ParticleWindow inherits Window {
     callback pick-effect(int);
     callback pick-part(int);
     callback pick-kind(int);
-    callback edit-cell(int, int, string);
+    callback edit-cell(int, int, string) -> bool;
+    in-out property <bool> confirm-close;
+    callback discard-and-close();
     callback duplicate(string);
     callback save();
     callback set-edit-mode(bool);
@@ -135,6 +149,19 @@ export component ParticleWindow inherits Window {
         Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
     property <bool> can-edit: root.editable && !root.saving;
+    function save-changes() {
+        if (root.can-edit && root.modified) {
+            root.save();
+        }
+    }
+    forward-focus: keys;
+
+    keys := FocusScope {
+        KeyBinding {
+            keys: @keys(Control + S);
+            activated => { root.save-changes(); }
+        }
+    }
 
     VerticalLayout {
         Rectangle {
@@ -319,11 +346,13 @@ export component ParticleWindow inherits Window {
                                 Rectangle { width: 28px; height: 28px; y: 4px; border-radius: Theme.radius-s;
                                     background: row.has-colour ? row.colour : transparent;
                                     border-width: row.has-colour ? 1px : 0px; border-color: Theme.border; }
-                                Cell { y: 4px; value: row.time; enabled: root.can-edit; edited(t) => { root.edit-cell(i, 0, t); } }
-                                Cell { y: 4px; value: row.a; enabled: root.can-edit; edited(t) => { root.edit-cell(i, 1, t); } }
-                                Cell { y: 4px; value: row.b; enabled: root.can-edit; edited(t) => { root.edit-cell(i, 2, t); } }
-                                Cell { y: 4px; value: row.c; enabled: root.can-edit; edited(t) => { root.edit-cell(i, 3, t); } }
-                                Cell { y: 4px; value: row.d; enabled: root.can-edit; edited(t) => { root.edit-cell(i, 4, t); } }
+                                for value[col] in [row.time, row.a, row.b, row.c, row.d]: Cell {
+                                    y: 4px;
+                                    value: value;
+                                    enabled: root.can-edit;
+                                    edited(t) => { return root.edit-cell(i, col, t); }
+                                    save-asked => { root.save-changes(); }
+                                }
                             }
                         }
                     }
@@ -348,6 +377,40 @@ export component ParticleWindow inherits Window {
                     vertical-alignment: center;
                     font-size: Theme.font-small;
                     color: Theme.text-muted;
+                }
+            }
+        }
+    }
+
+    if root.confirm-close: Dialog {
+        title: @tr("Unsaved changes");
+        width: root.width;
+        height: root.height;
+        panel-width: 440px;
+        panel-height: 190px;
+        close => { root.confirm-close = false; }
+        Text {
+            text: @tr("Save the changes to {} before closing?", root.heading);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Discard");
+                clicked => { root.discard-and-close(); }
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-close = false; }
+            }
+            AccentButton {
+                text: @tr("Save");
+                enabled: root.can-edit;
+                clicked => {
+                    root.confirm-close = false;
+                    root.save();
                 }
             }
         }

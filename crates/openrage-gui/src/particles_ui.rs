@@ -84,11 +84,31 @@ pub(crate) fn open(ui: &AppWindow, vpath: String, data: Vec<u8>) -> Result<(), S
         n.get()
     });
     OPEN.with(|o| o.borrow_mut().push((id, win.clone_strong())));
+    wire_close(&win, id);
+    win.show().map_err(|e| e.to_string())
+}
+
+/// Closing asks first when there are changes that were not saved.
+fn wire_close(win: &ParticleWindow, id: u64) {
+    let forget = move || OPEN.with(|o| o.borrow_mut().retain(|(i, _)| *i != id));
+    let w = win.as_weak();
+    win.on_discard_and_close(move || {
+        if let Some(win) = w.upgrade() {
+            let _ = win.hide();
+        }
+        forget();
+    });
+    let w = win.as_weak();
     win.window().on_close_requested(move || {
-        OPEN.with(|o| o.borrow_mut().retain(|(i, _)| *i != id));
+        if let Some(win) = w.upgrade()
+            && win.get_modified()
+        {
+            win.set_confirm_close(true);
+            return slint::CloseRequestResponse::KeepWindowShown;
+        }
+        forget();
         slint::CloseRequestResponse::HideWindow
     });
-    win.show().map_err(|e| e.to_string())
 }
 
 /// The edit mode of the main window changed.
@@ -135,13 +155,15 @@ fn wire_picks(win: &ParticleWindow, st: &Rc<RefCell<State>>) {
 fn wire_edits(win: &ParticleWindow, st: &Rc<RefCell<State>>) {
     let (w, s) = (win.as_weak(), Rc::clone(st));
     win.on_edit_cell(move |row, col, text| {
-        let Some(win) = w.upgrade() else { return };
+        let Some(win) = w.upgrade() else { return false };
         let mut st = s.borrow_mut();
-        match edit_cell(&mut st, row as usize, col as usize, text.as_str()) {
+        let edited = edit_cell(&mut st, row as usize, col as usize, text.as_str());
+        match &edited {
             Ok(()) => win.set_modified(true),
             Err(e) => win.set_status(e.into()),
         }
         fill_rows(&win, &mut st);
+        edited.is_ok()
     });
     let (w, s) = (win.as_weak(), Rc::clone(st));
     win.on_duplicate(move |new| {
@@ -388,16 +410,18 @@ fn edit_cell(st: &mut State, row: usize, col: usize, text: &str) -> Result<(), S
 
 /// Writes the changed lists into the file and reads the model again.
 fn flush(st: &mut State) -> Result<(), String> {
-    for ((emitter, rule, prop, idx), keys) in std::mem::take(&mut st.edits) {
+    // the changes stay listed until all of them are in: a line that fails must not take the others with it
+    for ((emitter, rule, prop, idx), keys) in &st.edits {
         let curve: Vec<String> = keys
             .iter()
             .map(|k| format!("{}:{}", k.time, k.value.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")))
             .collect();
         let line =
-            format!("set {} {rule} {prop}#{idx}={}", if emitter { "emitter" } else { "particle" }, curve.join(";"));
+            format!("set {} {rule} {prop}#{idx}={}", if *emitter { "emitter" } else { "particle" }, curve.join(";"));
         run_line(&mut st.ypt, &line).map_err(|e| format!("{line}: {e}"))?;
     }
     st.model = ypt_model::parse(&st.ypt.to_resource()).map_err(|e| e.to_string())?;
+    st.edits.clear();
     Ok(())
 }
 
