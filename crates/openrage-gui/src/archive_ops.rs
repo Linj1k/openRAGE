@@ -149,8 +149,8 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
         }
         // GTA IV archives: every listed entry (removed ones are shown greyed out).
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
-        // RDR2 archives: files and nested archives (folders are only paths).
-        Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // RDR2 archives: everything but the folder that stands for the files whose names are not known.
+        Location::Rpf8(..) if item.kind != ItemKind::Dir || !item.name.eq_ignore_ascii_case("hash") => {}
         // GTA VI archives: files, and folders that files of the mods folder are in.
         Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,

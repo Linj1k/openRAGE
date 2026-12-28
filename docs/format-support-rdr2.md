@@ -19,7 +19,9 @@ files. That is not repeated in the table.
 Files and folders can be copied and pasted in the file list (GUI), also out of
 and into nested archives. Cut works for what the game's archive does not have
 itself, and inside nested archives: the mod loader cannot hide a file of the
-game. Files whose name is not known (`hash/…`) are only pasted into folders on
+game. The same goes for renaming and deleting folders. An empty folder can only be
+made beside the game's own files, not in a nested archive, whose folders are only
+parts of the files' names. Files whose name is not known (`hash/…`) are only pasted into folders on
 disk.
 
 | Format | Read | Edit | Import | Create |

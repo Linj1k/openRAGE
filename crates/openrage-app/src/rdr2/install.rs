@@ -152,7 +152,13 @@ fn edit_local(editor: &mut Rpf8Editor, path: &str, op: Op) -> Result<()> {
                 bail!("{path}: no such entry");
             }
         }
-        Op::Rename(to) => editor.rename(path, &to)?,
+        Op::Rename(to) => {
+            // A folder is only a part of its files' names: two of the same name would become one.
+            if editor.is_dir(&to) && !to.eq_ignore_ascii_case(path) {
+                bail!("{to} is there already");
+            }
+            editor.rename(path, &to)?;
+        }
         Op::CreateDir => bail!("{path}: {NO_FOLDERS}"),
     }
     Ok(())
@@ -279,10 +285,7 @@ fn apply_local(t: &Target, path: &str, op: Op) -> Result<Applied> {
             "{path}: Lenny's Mod Loader cannot remove files from the game's archives; only files and folders in \
              lml/replace (and entries of nested archives) can be removed"
         ),
-        Op::Rename(_) => bail!(
-            "{path}: Lenny's Mod Loader cannot rename a file of the game's archives; only entries of \
-             nested archives can be renamed"
-        ),
+        Op::Rename(to) => rename_added(t, path, &rel, &to),
         Op::CreateDir if t.top.is_dir(path) => bail!("{path} is there already"),
         // Only a folder of lml/replace, which holds what is put into it later.
         Op::CreateDir => {
@@ -291,6 +294,24 @@ fn apply_local(t: &Target, path: &str, op: Op) -> Result<Applied> {
         }
         Op::SetRaw(_) => bail!("{path}: stored GTA V entries cannot go into an RDR2 archive"),
     }
+}
+
+/// Renames a file or folder that only `lml/replace` has.
+fn rename_added(t: &Target, path: &str, rel: &str, to: &str) -> Result<Applied> {
+    let in_game = |path: &str| t.top.find(path).is_some() || t.top.is_dir(path);
+    if in_game(path) || vfs::find_case_insensitive(t.mods, rel).is_none() {
+        bail!(
+            "{path}: Lenny's Mod Loader cannot rename what the game's archives have; only files and folders that \
+             were added in lml/replace (and entries of nested archives) can be renamed"
+        );
+    }
+    check_named(t.archive, to)?;
+    if in_game(to) {
+        bail!("{to} is there already");
+    }
+    let to_rel = rdr2_rel(t.archive, to);
+    t.journal.move_path((false, rel), (false, &to_rel), t.description)?;
+    Ok(Applied { path: t.mods.join(to_rel), created: false, stats: changed() })
 }
 
 fn local_set(t: &Target, path: &str, rel: &str, data: &[u8]) -> Result<Applied> {
