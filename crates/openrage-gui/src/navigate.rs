@@ -459,8 +459,7 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
 /// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
 pub(crate) fn text_form_of(item: &Item) -> Option<TextForm> {
     let here = item.kind == ItemKind::Resource && item.mark != Some(Mark::Removed);
-    let gta5 = matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced");
-    TextForm::of(&item.name).filter(|f| here && gta5 && f.is_gta5())
+    TextForm::of(&item.name).filter(|f| here && is_gta5() && f.is_gta5())
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
@@ -475,6 +474,11 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
         && item.mark != Some(Mark::Removed)
         && openrage_app::metadata::is_metadata(&item.name)
         && !is_gta4_cutscene(item)
+        && (!openrage_app::audiodata::is_audio_data(&item.name) || is_gta5())
+}
+
+fn is_gta5() -> bool {
+    matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced")
 }
 
 /// Double-click navigates into it (or, for search hits and changes, to it).
