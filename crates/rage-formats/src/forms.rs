@@ -1,5 +1,5 @@
 //! Resources with an XML form that turns back into the file, in the same form for every game that has the
-//! format: the records of vehicles ([`yvr`]) and of ways walked ([`ywr`]) of GTA V and Red Dead Redemption 2.
+//! format: the records of vehicles ([`yvr`]) and of ways walked ([`ywr`]) and frame filters ([`yfd`]) of GTA V and Red Dead Redemption 2.
 //!
 //! A [`Form`] says how one format is read, shown and laid out anew. [`Kind`] picks it by the extension of a
 //! file, as the versions of resources are not unique (`.yvr`, `.ywr` and `.ynd` all have version 1), or by the
@@ -10,6 +10,7 @@ use rage_resource::builder::Builder;
 use rage_resource::{Resource, ResourceError};
 use roxmltree::{Document, Node, ParsingOptions};
 
+use crate::anim::yfd;
 use crate::world::path_xml::bad;
 use crate::world::{yvr, ywr};
 use crate::xml::Writer;
@@ -88,6 +89,7 @@ fn check<F: Form>(res: &Resource, layout: Layout) -> Result<usize, ResourceError
 pub enum Kind {
     VehicleRecord,
     Waypoints,
+    FrameFilters,
 }
 
 /// Calls a function for the [`Form`] of a [`Kind`].
@@ -96,6 +98,7 @@ macro_rules! with_form {
         match $kind {
             Kind::VehicleRecord => $function::<yvr::VehicleRecord>($($argument),*),
             Kind::Waypoints => $function::<ywr::Waypoints>($($argument),*),
+            Kind::FrameFilters => $function::<yfd::FrameFilters>($($argument),*),
         }
     };
 }
@@ -110,7 +113,7 @@ fn show<F: Form>(res: &Resource) -> Result<(String, usize), ResourceError> {
 }
 
 impl Kind {
-    pub const ALL: [Self; 2] = [Self::VehicleRecord, Self::Waypoints];
+    pub const ALL: [Self; 3] = [Self::VehicleRecord, Self::Waypoints, Self::FrameFilters];
 
     /// The kind of the file called `name`.
     pub fn of(name: &str) -> Option<Self> {
@@ -134,6 +137,7 @@ impl Kind {
         match self {
             Self::VehicleRecord => "yvr",
             Self::Waypoints => "ywr",
+            Self::FrameFilters => "yfd",
         }
     }
 
@@ -142,12 +146,16 @@ impl Kind {
         match self {
             Self::VehicleRecord => "vehicle record",
             Self::Waypoints => "waypoint record",
+            Self::FrameFilters => "frame filters",
         }
     }
 
     /// What the number of [`Self::to_xml`] counts.
     pub fn counts(self) -> &'static str {
-        "points"
+        match self {
+            Self::VehicleRecord | Self::Waypoints => "points",
+            Self::FrameFilters => "tracks",
+        }
     }
 
     /// The root element of the XML.

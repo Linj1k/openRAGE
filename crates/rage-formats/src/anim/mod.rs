@@ -15,3 +15,4 @@ pub mod secondary6;
 pub mod wad;
 pub mod wad_write;
 pub mod ycd_write;
+pub mod yfd;
