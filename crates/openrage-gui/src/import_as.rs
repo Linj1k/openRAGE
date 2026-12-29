@@ -34,7 +34,8 @@ pub(crate) fn of(listing: &Listing, item: &Item) -> Option<ImportAs> {
     if exports.contains(&Export::Xml) && metadata {
         return Some(ImportAs::Xml);
     }
-    exports.contains(&Export::Text).then_some(ImportAs::Text)
+    let text = exports.contains(&Export::Text) && text_file(&item.name).is_some_and(TextFile::can_import);
+    text.then_some(ImportAs::Text)
 }
 
 /// A file as it is now, with the way to put new content into it.
@@ -56,7 +57,7 @@ impl Target {
             }
             ImportAs::Text => {
                 let kind = text_file(vpath).ok_or_else(|| anyhow::anyhow!("it has no text form"))?;
-                Ok(Self::Text(kind, read_file(ui, vpath)?))
+                Ok(Self::Text(kind, read_text_original(ui, kind, vpath)?))
             }
         }
     }

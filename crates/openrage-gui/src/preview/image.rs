@@ -78,6 +78,18 @@ fn height_map_preview(data: Result<Vec<u8>, String>) -> Shown {
     }
 }
 
+/// GTA VI's height map for its interface (`.mhiu`): its facts, and the heights as a picture.
+fn ui_map_preview(data: Result<Vec<u8>, String>) -> Shown {
+    let shown = data.and_then(|d| {
+        let map = rage_formats::world::uimap::parse(&d).map_err(|e| e.to_string())?;
+        Ok((openrage_app::gta6::facts::map_facts(&d)?, map.to_rgba()))
+    });
+    match shown {
+        Ok((meta, picture)) => (meta, String::new(), Some(picture)),
+        Err(e) => (vec![kv("Error", e)], String::new(), None),
+    }
+}
+
 /// A dictionary's first texture, or the error that kept it from being read.
 fn dict_or_error(dict: Result<rage_formats::ytd::TextureDictionary, String>) -> Shown {
     match dict {
@@ -109,6 +121,9 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
         }
         PreviewSource::Rpf9(rpf, i) if rpf9_has_extension(&rpf, i, ".#msk") => {
             Ok(mask_preview(rpf.read_at(i).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Rpf9(rpf, i) if rpf9_has_extension(&rpf, i, ".mhiu") => {
+            Ok(ui_map_preview(rpf.read_at(i).map_err(|e| e.to_string())))
         }
         PreviewSource::Rpf8(rpf, i) if browser::is_texture_dict(&rpf.entry_name(i)) => {
             let read = |e| rpf.read_resource(e).map_err(|e| e.to_string());

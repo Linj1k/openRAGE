@@ -7,6 +7,8 @@ pub mod compute_scheme6;
 pub mod expression;
 pub mod fid6;
 pub mod filter6;
+pub(crate) mod hash_text;
+pub mod limits6;
 pub mod matcher6;
 pub mod motion6;
 pub mod move6;

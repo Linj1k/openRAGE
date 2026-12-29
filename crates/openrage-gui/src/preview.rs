@@ -1149,9 +1149,13 @@ pub(crate) fn rpf9_preview(rpf: &rage_rpf::Rpf9, i: usize) -> (Meta, String) {
         meta.extend(more);
         return (meta, text);
     }
-    if let Some(facts) = openrage_app::gta6::facts::listing(rpf, i, &rpf.entry_name(e).to_ascii_lowercase()) {
+    let name = rpf.entry_name(e).to_ascii_lowercase();
+    if let Some(facts) = openrage_app::gta6::facts::listing(rpf, i, &name) {
         meta.extend(facts);
-        return (meta, String::new());
+        return (meta, entry::rpf9_form(rpf, i, &name).unwrap_or_default());
+    }
+    if let Some(text) = entry::rpf9_form(rpf, i, &name) {
+        return (meta, text);
     }
     if entry::rpf9_never_text(rpf, e) {
         return (meta, String::new());
