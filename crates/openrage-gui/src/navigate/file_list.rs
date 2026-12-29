@@ -182,9 +182,9 @@ pub(super) fn row_info(item: &Item) -> String {
     }
 }
 
-/// The OpenFormats kind of a resource that is still there (not removed by a mod).
+/// The OpenFormats kind of a resource of GTA V that is still there (not removed by a mod).
 pub(super) fn openformats_kind(item: &Item) -> Option<openrage_app::openformats::Kind> {
-    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) {
+    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) || !takes_openformats() {
         return None;
     }
     openrage_app::openformats::Kind::of_game_file(&item.name)
