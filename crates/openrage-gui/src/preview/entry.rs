@@ -309,6 +309,15 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
     Some(start)
 }
 
+/// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
+pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
+    let form = openrage_app::gta6::forms::Form::of(name).filter(|f| f.can_import())?;
+    let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
+    let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
+    cut_long_text(&mut text);
+    Some(text)
+}
+
 /// The start of a GTA VI file as its strings, or as text or hex when it has none.
 pub(super) fn rpf9_text(start: &[u8]) -> String {
     // A start that was cut off ends in the middle of a string.
