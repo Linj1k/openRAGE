@@ -111,6 +111,12 @@ impl TextureIndex {
         self.dictionaries.get(*self.textures.get(&texture.to_ascii_lowercase())?)
     }
 
+    /// The first (by name) of the textures whose names start and end so.
+    pub fn first_like(&self, start: &str, end: &str) -> Option<&str> {
+        let names = self.textures.keys().filter(|n| n.starts_with(start) && n.ends_with(end));
+        names.min().map(String::as_str)
+    }
+
     /// The dictionary that holds the texture whose name has this hash
     /// (metadata often stores texture names as hashes).
     pub fn find_hash(&self, hash: u32) -> Option<&Location> {

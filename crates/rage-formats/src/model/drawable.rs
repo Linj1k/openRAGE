@@ -1424,7 +1424,8 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
     let rdr2 = layout_gen == Gen::Rdr2;
     let tinting = if rdr2 { read_tinting(res, s) } else { Tinting::default() };
     let decal = read_mask_decal(res, s, name_hash, layout_gen);
-    let softness = if rdr2 { sga_number(res, s, param::BLEND_SOFTNESS) } else { None };
+    let mixed = rdr2 && mixes_layers(refs.iter().map(|(hash, _)| *hash));
+    let softness = if mixed { sga_number(res, s, param::BLEND_SOFTNESS) } else { None };
     let mut shader = Shader { name_hash, decal, tinting, softness, ..Default::default() };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
@@ -1631,6 +1632,12 @@ fn keep_cliffs_to_the_steep(d: &mut Drawable) {
             mesh.shading = mesh.uvs1.iter().map(|uv| [255, 255, 255, cliff(uv)]).collect();
         }
     }
+}
+
+/// Whether the vertices of a shader with these pictures may mix its two layers: on vehicles, which have the same
+/// numbers for it, the second is the worn paint.
+fn mixes_layers(mut params: impl Iterator<Item = u32>) -> bool {
+    !params.any(|p| p == param::VEH_TINT_PALETTE_TEX)
 }
 
 /// Whether RDR2 shows a second layer only where a vehicle or weapon is worn (the others have a softness to mix it

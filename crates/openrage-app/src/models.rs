@@ -2255,9 +2255,14 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     let mut coats = None;
     // The rest from shared dictionaries elsewhere, through the texture index.
     if let Some(game) = crate::rdr2::game_folder(rpf.path()) {
+        let index = crate::rdr2::texture_index(&game).filter(|_| lower.ends_with(".ydd"));
+        if let Some(index) = &index {
+            let outfits = crate::metaped::index_if_built(&game);
+            loose::use_variants(&mut drawables, &external, index, outfits.as_deref());
+        }
         rdr2_shared_textures(&game, &drawables, &mut external, 32);
         if lower.ends_with(".ydd") {
-            loose::tint(&game, &mut drawables, &mut external, crate::rdr2::texture_index(&game).as_deref());
+            loose::tint(&game, &mut drawables, &mut external, index.as_deref());
         }
         // Palette shaders: colours from the palettes (vehicles: their first variation).
         let open = rdr2_livery_folder(rpf, &full);

@@ -80,9 +80,16 @@ pub(super) fn apply(drawables: &mut [(String, Drawable)], external: &mut Vec<(St
     }
 }
 
+/// The shaders of leaves. Their vertex colours say how the wind moves them; the few that name a palette (the bald
+/// cypress' moss) name one made from those, of random colours.
+const LEAVES: [&str; 2] = ["trees_standard", "trees_standard_frag"];
+
 /// The palette a shader's colour texture is multiplied with.
 fn palette(shader: &Shader, d: &Drawable, external: &[(String, TextureDictionary)]) -> Option<Row> {
     shader.base_texture()?;
+    if LEAVES.iter().any(|name| rage_core::hash::joaat(name) == shader.name_hash) {
+        return None;
+    }
     if shader.sampler(param::VEH_TINT_PALETTE_TEX).is_some() || shader.tinting.amount <= 0.0 {
         return None;
     }

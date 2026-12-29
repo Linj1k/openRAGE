@@ -183,11 +183,11 @@ pub struct AssetIndex {
     outfits: HashMap<u32, Vec<Location>>,
     /// Models by hash; the one the game uses first.
     drawables: HashMap<u32, Vec<DrawableAt>>,
-    /// Tinted models by hash: the look the outfits give them most often.
+    /// Models by hash: the look the outfits give them most often.
     looks: HashMap<u32, Look>,
 }
 
-/// How an outfit colours a part: its colour texture, palette and the palette's rows.
+/// How an outfit colours a part: its colour texture, palette (0: none) and the palette's rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Look {
     pub albedo: u32,
@@ -202,12 +202,14 @@ pub fn most_frequent<T: Copy + Ord + std::hash::Hash>(looks: impl IntoIterator<I
     counts.into_iter().max_by_key(|&(look, count)| (count, std::cmp::Reverse(look))).map(|(look, _)| look)
 }
 
-/// The look of every tinted part of these outfits. Those with the rows 0, 0, 0 are left out: that is what parts have
-/// whose texture is not tinted.
+/// The look of every part of these outfits. The rows 0, 0, 0 are what parts have whose texture is not tinted: those
+/// have no palette here.
 fn looks_of(outfits: &[Outfit]) -> HashMap<u32, Look> {
     let mut all: HashMap<u32, Vec<Look>> = HashMap::new();
-    for a in outfits.iter().flat_map(|o| &o.assets).filter(|a| a.palette != 0 && a.tints != [0; 3]) {
-        all.entry(a.drawable).or_default().push(Look { albedo: a.albedo, palette: a.palette, tints: a.tints });
+    for a in outfits.iter().flat_map(|o| &o.assets) {
+        let palette = if a.tints == [0; 3] { 0 } else { a.palette };
+        let tints = if palette == 0 { [0; 3] } else { a.tints };
+        all.entry(a.drawable).or_default().push(Look { albedo: a.albedo, palette, tints });
     }
     all.into_iter().filter_map(|(part, looks)| Some((part, most_frequent(looks)?))).collect()
 }
@@ -316,12 +318,12 @@ impl AssetIndex {
         index
     }
 
-    /// How the outfits colour a part; `None` for parts that no outfit tints.
+    /// How the outfits colour a part; `None` for parts that no outfit has.
     pub fn look(&self, part: u32) -> Option<&Look> {
         self.looks.get(&part)
     }
 
-    /// The looks of all tinted parts.
+    /// The looks of all parts.
     pub fn looks(&self) -> impl Iterator<Item = &Look> {
         self.looks.values()
     }

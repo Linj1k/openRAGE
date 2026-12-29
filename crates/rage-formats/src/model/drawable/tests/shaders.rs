@@ -534,6 +534,8 @@ fn a_worn_layer_and_the_dirt_of_vehicles_are_hidden_but_not_the_cliffs_far_off()
     assert!(!hides("standard_dirt", param::DIFFUSE_TEX2) && !hides("standard_vehicle", param::DIFFUSE_TEX));
     assert!(!hides("terrain_lod_2lyr_grass_wetness", param::LAYER_1_TEX));
     assert!(!hides_layer(joaat("standard_2lyr"), param::LAYER_1_TEX, true), "one the vertices mix shows");
+    assert!(mixes_layers([param::LAYER_1_TEX, param::TINT_PALETTE_TEX].into_iter()));
+    assert!(!mixes_layers([param::LAYER_1_TEX, param::VEH_TINT_PALETTE_TEX].into_iter()), "not on vehicles");
 }
 
 #[test]

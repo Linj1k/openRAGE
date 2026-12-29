@@ -151,6 +151,8 @@ fn the_shader_says_how_much_of_the_palette_shows() {
     let mut half = wood(&[]);
     half.tinting.amount = 0.5;
     assert_eq!(tinted(half.clone(), &[0], Vec::new()).0.meshes[0].tints[0], [255, 128, 128, 255]);
+    let leaves = Shader { name_hash: rage_core::hash::joaat("trees_standard_frag"), ..wood(&[]) };
+    assert!(tinted(leaves, &[0], Vec::new()).0.meshes[0].tints.is_empty(), "leaves have none");
     half.tinting.amount = 0.0;
     assert!(tinted(half, &[0], Vec::new()).0.meshes[0].tints.is_empty());
 }
@@ -217,7 +219,9 @@ fn a_weapons_wood_has_the_colours_of_its_palette_and_its_metal_is_steel() {
     assert_eq!(origin.number, 0, "exports find the file's own name");
 }
 
-fn two_coats() -> (Coats, Vec<(String, Drawable)>, Vec<(String, TextureDictionary)>) {
+type Drawables = Vec<(String, Drawable)>;
+
+fn two_coats() -> (Coats, Drawables, Vec<(String, TextureDictionary)>) {
     let sign = |row| Livery { texture: rage_core::hash::joaat("sign"), dictionary: "signs".into(), rows: vec![row] };
     let vehicle = Vehicle {
         coats: vec![coat(&[(0, 0), (0, 0)]), Coat { livery: Some(1), ..coat(&[(0, 0), (1, 1)]) }],

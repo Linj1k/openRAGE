@@ -193,7 +193,9 @@ fn a_part_looks_as_most_outfits_wear_it() {
     ];
     let index = AssetIndex { looks: looks_of(&outfits), ..AssetIndex::default() };
     assert_eq!(index.look(1), Some(&Look { albedo: 7, palette: 5, tints: [30, 2, 255] }));
-    assert_eq!((index.look(2), index.look(3)), (None, None), "without a palette or rows it is not tinted");
+    let plain = Look { albedo: 7, palette: 0, tints: [0; 3] };
+    assert_eq!((index.look(2), index.look(3)), (Some(&plain), Some(&plain)), "no palette or rows: not tinted");
+    assert_eq!(index.look(4), None);
     assert_eq!(AssetIndex::from_text(&index.to_text()).unwrap(), index);
     assert_eq!(most_frequent([3, 1, 3, 1]), Some(1), "always the same of two as frequent");
 }
