@@ -157,20 +157,25 @@ impl<'a> Walk<'_, 'a> {
         Ok(at + count * 4)
     }
 
+    /// The nodes a node works on, with their weights; gives where they end.
+    fn inputs(&mut self, children: &Children, flags: u32, at: u64) -> Result<u64, ResourceError> {
+        match *children {
+            Children::Many => {
+                let first = self.values(&BEFORE, flags, at)?;
+                let count = u64::from(flags >> 25);
+                let weights = self.children(first, count)?;
+                self.weights(weights, count)
+            }
+            Children::Some(count) => self.children(at, count),
+            Children::Nothing => Ok(at),
+        }
+    }
+
     fn shaped(&mut self, at: u64, shape: &Shape) -> Result<(), ResourceError> {
         let flags = self.word(at + 8)?;
         self.head(at, shape.name)?.shown("flags", Number::Hash, at + 8, 1)?;
         self.sheet.enter();
-        let behind = match shape.children {
-            Children::Many => {
-                let first = self.values(&BEFORE, flags, at + 12)?;
-                let count = u64::from(flags >> 25);
-                let weights = self.children(first, count)?;
-                self.weights(weights, count)?
-            }
-            Children::Some(count) => self.children(at + 12, count)?,
-            Children::Nothing => at + 12,
-        };
+        let behind = self.inputs(&shape.children, flags, at + 12)?;
         let end = self.values(shape.values, flags, behind)?;
         self.sheet.leave();
         self.seen.take(at, (end - at) as usize)?;
@@ -218,15 +223,22 @@ impl<'a> Walk<'_, 'a> {
         Ok(())
     }
 
+    /// Two bits for each of the `count` values of a solver.
+    fn solver_flags(&self, at: u64, count: usize) -> Result<u64, ResourceError> {
+        let flags = self.res.u64(at)?;
+        // Nothing may be in the flags behind the values, nor in the words behind the flags.
+        if self.res.u64(at + 8)? | flags >> (count * 2) != 0 {
+            return Err(bad("a solver of a move network has values that are not known"));
+        }
+        Ok(flags)
+    }
+
     fn solver(&mut self, at: u64) -> Result<(), ResourceError> {
-        let (kind, flags) = (self.word(at + 8)?, self.res.u64(at + 16)?);
+        let kind = self.word(at + 8)?;
         let known =
             solver(kind).ok_or_else(|| bad(format!("a move network has a solver of the unknown kind {kind}")))?;
         let count = solver_values(kind, known);
-        // Nothing may be in the flags behind the values, nor in the words behind the flags.
-        if self.res.u64(at + 24)? | flags >> (count * 2) != 0 {
-            return Err(bad("a solver of a move network has values that are not known"));
-        }
+        let flags = self.solver_flags(at + 16, count)?;
         let node = self.node_at(at + 12)?;
         self.head(at, "Solver")?.fixed("kind", kind).fixed("node", node);
         self.sheet.enter();
