@@ -21,7 +21,7 @@
 //! the usual ones). So the points of Red Dead Redemption 2 cannot be changed, only samples of the file be taken
 //! again, with another clip or time, or be removed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map};
 
 use rage_core::bytes::LeRead;
 use rage_resource::builder::{BlockId, Builder, Segment};
@@ -388,7 +388,7 @@ fn only_known(bytes: &[u8], known: &[(usize, u32)], elsewhere: &[std::ops::Range
 /// An object that only points back to `owner`, at `0x10`.
 fn read_back(seen: &mut Coverage, at: Option<u64>, owner: u64) -> Result<(), ResourceError> {
     let b = seen.take(at.unwrap_or(0), OWNER)?;
-    if b.u64_at(0x10) == Some(owner) && only_known(b, &[], &[0x10..0x18]) {
+    if b.u64_at(0x10) == Some(owner) && only_known(b, &[], std::slice::from_ref(&(0x10..0x18))) {
         return Ok(());
     }
     Err(bad("a pose matcher holds something unknown"))
@@ -452,10 +452,10 @@ impl Entry {
         }
         let [dictionary, clip, flags] = [0, 4, 12].map(|at| head.u32_at(at).unwrap_or(0));
         let place = head.u64_at(0x20).unwrap_or(0);
-        if !shared.contains_key(&place) {
-            shared.insert(place, read_points(seen, place)?);
-        }
-        let (points, weights, bounds, hash) = shared[&place].clone();
+        let (points, weights, bounds, hash) = match shared.entry(place) {
+            hash_map::Entry::Occupied(known) => known.get().clone(),
+            hash_map::Entry::Vacant(new) => new.insert(read_points(seen, place)?).clone(),
+        };
         let sample = Sample { dictionary, clip, time: finite(head.f32_at(8))?, flags, hash, points };
         check_stored(&sample, expected, &weights, &bounds)?;
         Ok(sample)

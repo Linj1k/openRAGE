@@ -194,8 +194,9 @@ impl<'a> Walk<'_, 'a> {
             Children::Many => u64::from(self.word(at + 8)? >> 26).min(MAX_CHILDREN),
         };
         let flags = self.word(at + 8)?;
-        let tags = count > 1 && flags >> 19 & 3 == 1;
         let many = shape.children == Children::Many;
+        // A list has them with a single node too.
+        let tags = (many || count > 1) && flags >> 19 & 3 == 1;
         // The tags to go by come before a list of nodes, but behind a pair.
         let first = at + 12 + if tags && many { 4 } else { 0 };
         let end = first + count * 4 + if tags && !many { 4 } else { 0 };
@@ -560,7 +561,8 @@ mod tests {
         f.put(&[5, 4, 0, half, 1, 4, half, 0, half, 0, 0, 0]);
         f.mark("blend").put(&[5, 0xA3, 0x0010_0001]).link("clip").link("many").put(&[half]);
         f.mark("clip").put(&[15, 0xA4, 0x155, 0, 0xD1, 0xD2, 0, half, 0, 1]);
-        f.mark("many").put(&[13, 0xA5, 2 << 26 | 1 << 19, 0x60]).link("tail").link("clip").put(&[0x0201, half, 0xB2]);
+        f.mark("many").put(&[13, 0xA5, 2 << 26 | 1 << 19, 0x60]).link("one").link("clip").put(&[0x0201, half, 0xB2]);
+        f.mark("one").put(&[13, 0xA7, 1 << 26 | 1 << 19, 0x60]).link("tail").put(&[0]);
         f.mark("tail").put(&[2, 0]);
         f.mark("second").put(&[27, 0xA2]).link("last").put(&[0, 1 << 16, 0, 0]).link("last");
         for _ in 0..4 {
@@ -573,7 +575,7 @@ mod tests {
     #[test]
     fn a_network_shows_its_states_and_takes_numbers() {
         let res = file();
-        assert_eq!(Kind::MoveNetwork.check(&res, plain).unwrap(), 8);
+        assert_eq!(Kind::MoveNetwork.check(&res, plain).unwrap(), 9);
         let (xml, _) = Kind::MoveNetwork.to_xml(&res).unwrap();
         for part in [
             "<Trigger name=\"0x00000011\" bit=\"3\" />",

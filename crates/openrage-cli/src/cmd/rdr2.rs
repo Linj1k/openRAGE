@@ -787,8 +787,8 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.forms {
         outln!(
-            "\n{} files with {textures} records written from their XML, unchanged and with records changed, added \
-             and removed, each read back as written",
+            "\n{} files with {textures} records written from their XML, unchanged and changed (with records added \
+             and removed where that is possible), each read back as written",
             t.resources
         );
     }
