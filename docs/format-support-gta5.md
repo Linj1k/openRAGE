@@ -29,7 +29,7 @@ holds the same.
 |---|---|---|---|---|---|
 | Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`, `defragment`) |
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
-| Textures `.ytd` | ✅ | ✅ | ✅ DDS, `.otd` | – | GUI, CLI (`textures --set/--remove`, `import-openformats`) |
+| Textures `.ytd` | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | GUI, CLI (`textures`, `new-ytd --for gta5` or `gta5e`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
 | Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
 | Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |

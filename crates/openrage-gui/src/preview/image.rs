@@ -142,26 +142,12 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
                 .and_then(|r| rage_formats::ytd::parse(&r).map_err(|e| e.to_string())),
         )),
         PreviewSource::DiskFile(path)
-            if browser::is_texture_dict(&path.to_string_lossy()) && browser::is_loose_gta5(&path) =>
+            if browser::is_texture_dict(&path.to_string_lossy()) && browser::is_loose_resource(&path) =>
         {
             Ok(dict_or_error(openrage_app::textures::loose_dictionary(&path).map_err(|e| format!("{e:#}"))))
         }
-        // An RDR2 dictionary that replaces the game's (`lml/replace`).
-        PreviewSource::DiskFile(path) if browser::is_texture_dict(&path.to_string_lossy()) && is_rsc8(&path) => {
-            let res = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|d| {
-                rage_rpf::rpf8::parse_resource_file(&d).ok_or_else(|| "damaged RSC8 resource".to_owned())
-            });
-            Ok(dict_or_error(res.and_then(|r| rage_formats::ytd::parse_rdr2(&r).map_err(|e| e.to_string()))))
-        }
         other => Err(other),
     }
-}
-
-/// Whether a file on disk is an RDR2 resource, by its first bytes.
-fn is_rsc8(path: &Path) -> bool {
-    let mut start = [0; 4];
-    File::open(path).and_then(|mut f| f.read_exact(&mut start)).is_ok()
-        && u32::from_le_bytes(start) == rage_rpf::rpf8::RSC8_MAGIC
 }
 
 /// The name and the bytes of a file that may be a picture, a DDS texture or a program; any other source is

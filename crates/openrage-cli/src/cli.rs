@@ -11,6 +11,19 @@ pub(crate) enum GameChoice {
     Gta6,
 }
 
+/// The games `new-ytd` makes dictionaries for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum DictionaryChoice {
+    /// GTA IV (.wtd).
+    Gta4,
+    /// GTA V Legacy.
+    Gta5,
+    /// GTA V Enhanced.
+    Gta5e,
+    /// Red Dead Redemption 2.
+    Rdr2,
+}
+
 impl GameChoice {
     /// The `rage_core::game::Game::key` of the game.
     pub(crate) fn key(self) -> &'static str {
@@ -678,9 +691,10 @@ pub(crate) enum Command {
         #[arg(long)]
         max_side: Option<u32>,
     },
-    /// List the textures of a texture dictionary (.ytd) and optionally export them.
+    /// List the textures of a texture dictionary (.ytd, .wtd, .#td) or a model, export or change them.
     Textures {
-        /// Virtual path of the .ytd file.
+        /// Virtual path of the file, or a file on disk: a full path, or one starting with `./` or `../`. A file
+        /// on disk is changed where it is; its first version stays beside it as `NAME.bak`. That needs no game.
         path: String,
         /// Export all textures into this folder (DDS, like OpenIV).
         #[arg(short = 'o', long, visible_alias = "out")]
@@ -695,6 +709,14 @@ pub(crate) enum Command {
         /// pool (`x.ttpf`, the name is then the texture's number or key).
         #[arg(long = "set", value_name = "NAME=FILE")]
         sets: Vec<String>,
+        /// Many at once: a picture or DDS file, or a folder of them (repeatable). Each replaces the texture named
+        /// like the file, or is added under that name. A folder written by --export goes back in this way.
+        #[arg(long = "set-all", value_name = "PATH")]
+        set_all: Vec<PathBuf>,
+        /// Give a texture another name: `old=new` (repeatable). Models refer to textures by name: those that use
+        /// it look for the old name until they are changed too.
+        #[arg(long = "rename", value_name = "OLD=NEW")]
+        renames: Vec<String>,
         /// Remove a texture (repeatable); also written into the mods folder.
         #[arg(long = "remove", value_name = "NAME")]
         removes: Vec<String>,
@@ -720,14 +742,18 @@ pub(crate) enum Command {
         #[arg(long)]
         linear: bool,
     },
-    /// Make a new Red Dead Redemption 2 texture dictionary (.ytd) from a folder of pictures and DDS files.
+    /// Make a new texture dictionary: empty, or from a folder of pictures and DDS files.
     ///
     /// Each file becomes a texture named after it (`rock_ab.png` makes `rock_ab`). Pictures are resized, given mip
     /// levels and compressed as for `textures --set`; a DDS file is used as it is. Names ending in `_nm`, `_n`,
     /// `_ma` or `_mb` are stored as data (linear), all others as colour (sRGB). Needs no game.
     NewYtd {
-        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read.
-        folder: PathBuf,
+        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read. Without
+        /// it the dictionary is empty: `textures --set` adds to it.
+        folder: Option<PathBuf>,
+        /// The game it is for.
+        #[arg(long = "for", value_name = "GAME", default_value = "rdr2")]
+        game_kind: DictionaryChoice,
         /// The dictionary to write (a resource file, e.g. for a stream folder).
         #[arg(short, long, value_name = "FILE")]
         out: PathBuf,

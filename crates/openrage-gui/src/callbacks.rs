@@ -664,6 +664,7 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_edit_mode_changed(move |on| {
         editor::set_editable(on);
         asi_ui::set_edit_mode(on);
+        texture_window::edit::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
         replace_model_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
