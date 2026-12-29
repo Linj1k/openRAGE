@@ -228,6 +228,9 @@ fn renders_a_framed_png_with_camera_and_texture_settings() {
     );
     assert_ne!(photo["isError"], true, "{photo}");
     assert_eq!(photo["structuredContent"]["lod_selected"], 1);
+    let settings = &photo["structuredContent"];
+    assert!((settings["light_intensity"].as_f64().unwrap() - 1.65).abs() < 1e-6);
+    assert!((settings["light_bloom"].as_f64().unwrap() - 0.45).abs() < 1e-6);
     assert_eq!(photo["structuredContent"]["texture_paths"], json!(["TEST.YTD"]));
     let (x, y, w, h) = image_bounds(&photo);
     assert!(w > 50 && h > 50 && x > 0 && y > 0 && x + w < 320 && y + h < 400);
