@@ -483,6 +483,14 @@ pub(crate) fn text_form_of(item: &Item) -> Option<TextForm> {
     TextForm::of(&item.name).filter(|f| here && gta5 && f.is_gta5())
 }
 
+/// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+pub(crate) fn has_gta6_text(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::File | ItemKind::Resource)
+        && item.mark != Some(Mark::Removed)
+        && game_label() == "GTA VI"
+        && openrage_app::gta6::forms::Form::of(&item.name).is_some_and(|form| form.can_import())
+}
+
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
@@ -555,7 +563,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_replace_model: replace_model_ui::applies(item),
         import_as: SharedString::new(),
         can_defragment: false,
-        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window),
+        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window) || has_gta6_text(item),
         is_meta: is_meta_file(item),
         can_duplicate: false,
         marked: false,
