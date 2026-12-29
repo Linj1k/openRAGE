@@ -181,6 +181,11 @@ impl Builder {
         BlockId(self.blocks.len() - 1)
     }
 
+    /// The bytes of the block, if there is only one: a file without pages or addresses.
+    pub fn into_only_block(self) -> Option<Vec<u8>> {
+        <[Block; 1]>::try_from(self.blocks).ok().map(|[block]| block.data)
+    }
+
     /// Mutable access to a block's bytes (e.g. to patch fields).
     pub fn data_mut(&mut self, id: BlockId) -> &mut Vec<u8> {
         &mut self.blocks[id.0].data

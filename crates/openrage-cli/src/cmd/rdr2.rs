@@ -565,7 +565,7 @@ fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     }
     let check = rpf.read_resource(e).map_err(anyhow::Error::from).and_then(|res| {
         Ok(match kind {
-            Some(kind) => kind.check(&res, openrage_app::forms::RDR2)?,
+            Some(kind) => openrage_app::forms::check(kind, &res, true)?,
             None => rage_formats::ynv::check(&res)?,
         })
     });

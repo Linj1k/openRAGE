@@ -77,6 +77,9 @@ fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if let Some(res) = resource_of(data)? {
         return from_meta_resource(&res, name);
     }
+    if let Some(kind) = name.and_then(Kind::of).filter(|k| k.is_plain()) {
+        return TextForm::Resource(kind).to_xml(data);
+    }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
     if !rdr2 && rage_formats::psin::is_psin(data) {
         return from_psin(data);

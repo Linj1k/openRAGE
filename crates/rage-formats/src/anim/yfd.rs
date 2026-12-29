@@ -222,6 +222,18 @@ impl Filter {
         Ok(())
     }
 
+    fn build_tracks_rdr2(&self, b: &mut Builder, head: BlockId) -> Result<(), ResourceError> {
+        let mut tracks = Vec::with_capacity(self.tracks.len() * TRACK_RDR2);
+        for t in &self.tracks {
+            tracks.extend(t.head());
+            tracks.extend(t.weight_bytes());
+            tracks.resize(tracks.len() + TRACK_RDR2 - 8, 0);
+        }
+        let Some(tracks) = b.add_array(head, 0x28, tracks, TRACK_RDR2)? else { return Ok(()) };
+        let mut named = self.tracks.iter().enumerate().filter_map(|(i, t)| Some((i, t.bones.as_ref()?)));
+        named.try_for_each(|(i, bones)| b.add_counted_string(tracks, i * TRACK_RDR2 + 8, bones).map(|_| ()))
+    }
+
     fn build(&self, b: &mut Builder, class: &[u8]) -> Result<BlockId, ResourceError> {
         let mut head = [class, &1u32.to_le_bytes(), &self.signature().to_le_bytes()].concat();
         let rdr2 = self.source.is_some();
@@ -230,19 +242,7 @@ impl Filter {
         let head = b.add(Segment::System, head);
         if let Some(source) = &self.source {
             b.add_counted_string(head, 0x18, source)?;
-            let mut tracks = Vec::with_capacity(self.tracks.len() * TRACK_RDR2);
-            for t in &self.tracks {
-                tracks.extend(t.head());
-                tracks.extend(t.weight_bytes());
-                tracks.resize(tracks.len() + TRACK_RDR2 - 8, 0);
-            }
-            if let Some(tracks) = b.add_array(head, 0x28, tracks, TRACK_RDR2)? {
-                for (i, t) in self.tracks.iter().enumerate() {
-                    if let Some(bones) = &t.bones {
-                        b.add_counted_string(tracks, i * TRACK_RDR2 + 8, bones)?;
-                    }
-                }
-            }
+            self.build_tracks_rdr2(b, head)?;
         } else {
             let (tracks, weights) = self.bytes_v();
             b.add_array(head, 0x18, tracks, TRACK_V)?;
@@ -353,7 +353,7 @@ impl Form for FrameFilters {
 mod tests {
     use super::*;
     use crate::forms::Kind;
-    use crate::forms::tests::{gta5, rdr2};
+    use crate::forms::tests::{gta5, laid_out, rdr2};
 
     fn template(version: u32, class: u32) -> Resource {
         let mut b = Builder::new();
@@ -365,6 +365,9 @@ mod tests {
         filter.extend([1, 0, class, 0].map(u32::to_le_bytes).concat());
         filter.resize(FILTER, 0);
         let filter = b.add(Segment::System, filter);
+        if version == RDR2 {
+            b.add_counted_string(filter, 0x18, "pack:/old.iff").unwrap();
+        }
         Dictionary::finish(&mut b, root, vec![(7, filter)]).unwrap();
         b.build_one_page(version).unwrap()
     }
@@ -380,8 +383,7 @@ mod tests {
     fn filters_of_both_games_go_to_xml_and_back() {
         for (version, class, layout, xml) in [(4, CLASS_V, gta5 as crate::forms::Layout, V), (5, CLASS_RDR2, rdr2, R)] {
             let old = template(version, class);
-            let new = Kind::FrameFilters.from_xml(&old, xml).unwrap().unwrap();
-            let new = layout(new, &old).unwrap();
+            let new = laid_out(Kind::FrameFilters.from_xml(&old, xml).unwrap(), layout, &old);
             let (text, count) = Kind::FrameFilters.to_xml(&new).unwrap();
             assert!(text.contains(xml.trim()), "{text}");
             assert_eq!(count, 2);

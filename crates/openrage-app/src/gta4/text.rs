@@ -59,12 +59,13 @@ impl TextForm {
 
     /// Whether these are files of GTA V, which are resources and open as models too.
     pub fn is_gta5(self) -> bool {
-        matches!(self, Self::PathsV | Self::NavMeshV | Self::Resource(_))
+        matches!(self, Self::PathsV | Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatchers)
     }
 
     /// Whether these are files of Red Dead Redemption 2.
     pub fn is_rdr2(self) -> bool {
         matches!(self, Self::NavMeshV | Self::Resource(_))
+            && !matches!(self, Self::Resource(Kind::PoseMatcher | Kind::MoveNetwork))
     }
 
     /// Whether the text is XML, as for all but GTA IV's files.
@@ -121,7 +122,8 @@ impl TextForm {
                 let mesh = wnv::parse(&Resource::from_rsc5(data)?)?;
                 Ok((mesh.to_text(), mesh.polygons.len()))
             }
-            Self::PathsV | Self::NavMeshV | Self::Resource(_) => self.resource_to_xml(&crate::forms::resource(data)?),
+            Self::Resource(kind) => Ok(kind.to_xml(&crate::forms::resource_of(kind, data)?)?),
+            Self::PathsV | Self::NavMeshV => self.resource_to_xml(&crate::forms::resource(data)?),
         }
     }
 

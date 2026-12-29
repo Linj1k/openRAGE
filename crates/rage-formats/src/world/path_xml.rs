@@ -138,6 +138,23 @@ impl Dictionary {
     }
 }
 
+/// The names and addresses of a map of Red Dead Redemption 2: buckets with chains of entries (name, object, next).
+pub(crate) fn map_entries(res: &Resource, buckets: u64, count: u16) -> Result<Vec<(u32, u64)>, ResourceError> {
+    let mut out = Vec::new();
+    for bucket in 0..u64::from(count) {
+        let mut entry = res.u64(buckets + bucket * 8)?;
+        while entry != 0 {
+            if out.len() > usize::from(u16::MAX) {
+                return Err(bad("the entries of a map go in a circle"));
+            }
+            let name = u32::try_from(res.u64(entry)?).map_err(|_| bad("a name of more than 32 bits"))?;
+            out.push((name, res.u64(entry + 8)?));
+            entry = res.u64(entry + 16)?;
+        }
+    }
+    Ok(out)
+}
+
 /// The three numbers at `at`; what is no number has no text that gives it back.
 pub(crate) fn position(bytes: &[u8], at: usize) -> Result<[f32; 3], ResourceError> {
     let number = |i: usize| bytes.f32_at(at + i * 4).filter(|v| v.is_finite());
@@ -170,7 +187,7 @@ pub(crate) fn items<'a, 'i: 'a>(
 }
 
 /// The attributes of an element.
-pub(crate) struct Fields<'a, 'i>(pub(super) Node<'a, 'i>);
+pub(crate) struct Fields<'a, 'i>(pub(crate) Node<'a, 'i>);
 
 impl Fields<'_, '_> {
     pub(crate) fn error(&self, name: &str, why: &str) -> ResourceError {
