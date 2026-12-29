@@ -36,19 +36,21 @@ pub fn cache_root() -> Option<PathBuf> {
     Some(root)
 }
 
-/// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
-/// are all made on this computer, and those of an older version are made again.
-const GTA6_LOOK: &str = "2";
+/// How the models of a game are drawn: counted up when they look different than before. The pictures
+/// in these folders are all made on this computer, and those of an older version are made again.
+const LOOKS: [(&str, &str); 3] = [("gta4", "1"), ("gta5", "1"), ("gta6", "2")];
 
-/// Removes GTA VI's pictures that show the models as an older version drew them.
-fn drop_outdated(root: &Path) {
-    let pictures = root.join("gta6");
-    let mark = pictures.join("look");
-    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(GTA6_LOOK) {
-        for category in super::Category::ALL {
-            let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+/// Removes the pictures that show the models as an older version drew them.
+pub(super) fn drop_outdated(root: &Path) {
+    for (game, look) in LOOKS {
+        let pictures = root.join(game);
+        let mark = pictures.join("look");
+        if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
+            for category in super::Category::ALL {
+                let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+            }
+            let _ = std::fs::write(mark, look);
         }
-        let _ = std::fs::write(mark, GTA6_LOOK);
     }
 }
 

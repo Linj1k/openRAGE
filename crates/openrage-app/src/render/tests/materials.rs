@@ -151,6 +151,24 @@ fn a_texture_used_twice_is_decoded_once() {
 }
 
 #[test]
+fn the_alpha_of_a_solid_shader_makes_no_holes() {
+    let glow = || texture("tex", 1, 1, &[[255, 0, 0, 0]]);
+    let mut solid = shader(7, &[(param::DIFFUSE_TEX, "tex")]);
+    solid.bucket = Some(rage_formats::drawable::Bucket::Opaque);
+    let mut cutout = solid.clone();
+    cutout.bucket = Some(rage_formats::drawable::Bucket::Cutout);
+    let pixels = |model: &LoadedModel| {
+        let materials = Materials::new(model);
+        [0, 1].map(|s| materials.pictures(0, s)[0].unwrap().rgba().unwrap().to_vec())
+    };
+    let own = model(vec![quad()], vec![solid.clone(), cutout.clone()], vec![glow()]);
+    assert_eq!(pixels(&own), [[255, 0, 0, 255], [255, 0, 0, 0]]);
+    let mut shared = model(vec![quad()], vec![solid, cutout], vec![]);
+    shared.set_shared(vec![Arc::new(glow())]);
+    assert_eq!(pixels(&shared), [[255, 0, 0, 255], [255, 0, 0, 0]]);
+}
+
+#[test]
 fn shared_textures_are_one_image_that_lets_go_of_its_source() {
     let mut model = model(vec![quad()], vec![shader(7, &[(param::DIFFUSE_TEX, "tex")])], vec![]);
     let shared = Arc::new(four_colours());

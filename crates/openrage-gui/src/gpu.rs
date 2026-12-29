@@ -78,6 +78,7 @@ const WET: f32 = 4.0;
 const PAINT: f32 = 5.0;
 const GLASS: f32 = 6.0;
 const BACKDROP: f32 = 7.0;
+const METAL: f32 = 10.0;
 // How near a backdrop counts as what stands before others: as if it were farther away by this.
 const BACKDROP_DEPTH: f32 = 0.7;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
@@ -435,6 +436,14 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         gloss = 200.0;
         base = 0.1;
         albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
+    }
+    if (i.kind > METAL) {
+        // A second, wide highlight brightens the metal itself, in linear light:
+        // the map's red is its strength, green how narrow it is. Less of it than in the
+        // game, as the key light here falls right on the side that is seen.
+        let wide = pow(max(dot(n, normalize(key + v)), 0.0), shine.g * shine.g * 40.0 + 0.001);
+        let sheen = 0.35 * shine.r * shine.r * (i.kind - METAL) * wide;
+        albedo = pow(min(pow(albedo, vec3<f32>(2.2)) + sheen, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
     }
     let spec = pow(max(dot(n, normalize(key + v)), 0.0), gloss) * strength * 1.4;
     let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
@@ -805,6 +814,8 @@ pub const GLASS: f32 = 6.0;
 /// Land that is only there to be seen from afar, and lies through what can be
 /// walked on: drawn where it is, but behind all that is about as far away.
 pub const BACKDROP: f32 = 7.0;
+/// The metal of GTA V's weapons, with how strong its sheen is (up to 10) added, in preview pictures.
+pub const METAL: f32 = 10.0;
 
 /// The light at an hour.
 struct Daylight {

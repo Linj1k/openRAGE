@@ -195,6 +195,14 @@ pub mod param {
     pub const DIRT_SAMPLER: u32 = 0x7e9a27fe;
     pub const SPEC_SAMPLER: u32 = 0x608799c6;
     pub const BUMP_SAMPLER: u32 = 0x46b7c64f;
+    /// `matDiffuseColor`, `DiffuseColor` in Enhanced (see [`super::PaintLayer`]): numbers, not a texture.
+    pub const MAT_DIFFUSE_COLOR: u32 = 0x185f_047c;
+    pub const DIFFUSE_COLOR: u32 = 0xc194_ef36;
+    /// `SpecularFresnel` of Legacy, `Fresnel` in Enhanced: a number.
+    pub const SPECULAR_FRESNEL: u32 = 0x27b9_b2fa;
+    pub const FRESNEL: u32 = 0xb5fe_3acb;
+    /// `Specular2ColorIntensity` (see [`super::Shader::sheen`]): a number.
+    pub const SPECULAR2_INTENSITY: u32 = 0xea35_26e6;
 
     /// `TextureSampler`: the base colour (GTA IV).
     pub const TEXTURE_SAMPLER: u32 = 0x2b5170fd;
@@ -212,11 +220,13 @@ pub mod param {
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
 
-    /// GTA V `vehicle_paint6`'s camouflage pattern (name unknown; `tank_camo`
+    /// GTA V `vehicle_paint6`'s camouflage pattern (`SnowSampler0`; `tank_camo`
     /// on the Rhino): the colour of the body, over a worn mask in
     /// `DiffuseSampler`. Other paint shaders bind panel lines to it
     /// (`volatol_panels`, mostly see-through): not their colour.
     pub const CAMOUFLAGE: u32 = 0x0294_945c;
+    /// The same in Enhanced (`SnowTex0`).
+    pub const CAMOUFLAGE_TEX: u32 = 0x31b5_57ee;
 
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
@@ -262,6 +272,64 @@ impl MaskDecal {
     }
 }
 
+/// What GTA V's vehicle shaders multiply their picture with ([`param::MAT_DIFFUSE_COLOR`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PaintLayer {
+    /// A colour of its own (linear); white for none.
+    Own([f32; 3]),
+    /// A colour of the vehicle, by its number ([`PaintLayer::PRIMARY`], …): the file has
+    /// (2, number, number) in its place.
+    Vehicle(u8),
+}
+
+impl PaintLayer {
+    pub const PRIMARY: u8 = 1;
+    pub const SECONDARY: u8 = 2;
+    pub const WHEELS: u8 = 4;
+    /// Most parts that are not painted have this number.
+    const NO_COLOUR: u8 = 5;
+    pub const INTERIOR: u8 = 6;
+    pub const DASHBOARD: u8 = 7;
+
+    fn of(value: [f32; 3]) -> Option<Self> {
+        let [mark, layer, again] = value;
+        if mark == 2.0 && layer == again && (0.0..=255.0).contains(&layer) && layer.fract() == 0.0 {
+            return Some(match layer as u8 {
+                Self::NO_COLOUR => Self::Own([1.0; 3]),
+                layer => Self::Vehicle(layer),
+            });
+        }
+        value.iter().all(|v| v.is_finite()).then_some(Self::Own(value))
+    }
+}
+
+/// The pass GTA V draws a shader in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bucket {
+    /// Solid: the alpha of its picture is not looked at.
+    Opaque,
+    /// See-through, blended.
+    Alpha,
+    Decal,
+    /// Solid with holes where the alpha is low.
+    Cutout,
+    /// Displacement, water and others.
+    Other,
+}
+
+impl Bucket {
+    /// Of the byte in the file, whose highest bit is a flag.
+    fn of(byte: u8) -> Self {
+        match byte & 0x7F {
+            0 => Self::Opaque,
+            1 => Self::Alpha,
+            2 => Self::Decal,
+            3 => Self::Cutout,
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Shader {
     /// joaat of the shader name (e.g. `vehicle_paint1`).
@@ -274,6 +342,12 @@ pub struct Shader {
     /// GTA V's decals that draw something else than the colours of their
     /// picture. RDR2 has shaders of the same names, with colours.
     pub decal: Option<MaskDecal>,
+    /// GTA V's vehicles: what the shader's picture is multiplied with.
+    pub paint: Option<PaintLayer>,
+    /// GTA V's weapons: how strong the second, wide highlight of their metal is; 0 for none.
+    pub sheen: f32,
+    /// GTA V: how the file has it drawn; `None` where that is not read.
+    pub bucket: Option<Bucket>,
     /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
     /// drawn with it, and that colour as it is now.
     pub tint: Option<Tint>,
@@ -439,7 +513,7 @@ impl Shader {
             paint && (n == "blank" || n.starts_with("vehicle_generic_"))
         };
         if shader.is_some_and(|n| n.starts_with("vehicle_paint6"))
-            && let Some(camouflage) = self.sampler(param::CAMOUFLAGE)
+            && let Some(camouflage) = self.sampler(param::CAMOUFLAGE).or_else(|| self.sampler(param::CAMOUFLAGE_TEX))
             && !stand_in(camouflage)
         {
             return Some(camouflage);
@@ -471,6 +545,28 @@ impl Shader {
     pub fn overlay_texture(&self) -> Option<&str> {
         let overlay = self.sampler(param::DIFFUSE_TEX2).or_else(|| self.sampler(param::DIFFUSE_SAMPLER2));
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
+    }
+
+    /// Whether the alpha of its picture is not opacity: it holds something else (a glow, a mask), and
+    /// the game draws the picture without holes.
+    pub fn is_solid(&self) -> bool {
+        self.bucket == Some(Bucket::Opaque) || crate::shaders::alpha_is_not_opacity(self.name_hash)
+    }
+
+    /// The normal map, by Enhanced's name of the parameter or Legacy's.
+    pub fn normal_texture(&self) -> Option<&str> {
+        self.sampler(param::BUMP_TEX).or_else(|| self.legacy_map(param::BUMP_SAMPLER))
+    }
+
+    /// The map of how much it shines, by Enhanced's name of the parameter or Legacy's.
+    pub fn specular_texture(&self) -> Option<&str> {
+        self.sampler(param::SPECULAR_TEX).or_else(|| self.legacy_map(param::SPEC_SAMPLER))
+    }
+
+    /// A map by its name in GTA V Legacy, whose shaders have a [`Shader::bucket`]. GTA IV's models have
+    /// the same names, but some of its peds turn black with these maps.
+    fn legacy_map(&self, name: u32) -> Option<&str> {
+        self.bucket.and_then(|_| self.sampler(name))
     }
 
     /// The colours repeated over ground (RDR2 terrain).
@@ -1304,22 +1400,27 @@ fn legacy_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, 
 /// in which buffer it is (6 bits), at which byte (12) and how long (12); the
 /// shader has a list of its buffers at 0x08.
 fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
-    let Some(slot) = sga_number_slot(res, s, name)? else {
+    sga_numbers(res, s, name)
+}
+
+/// `N` numbers of the Enhanced shader at `s` (see [`sga_vector`]).
+fn sga_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
+    let Some(slot) = sga_number_slot(res, s, name, N as u32)? else {
         return Ok(None);
     };
     let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
     floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
 }
 
-/// The slot of the Enhanced shader at `s` that holds `name` as at least three numbers.
-fn sga_number_slot(res: &Resource, s: u64, name: u32) -> Result<Option<u32>, ResourceError> {
+/// The slot of the Enhanced shader at `s` that holds `name` as at least `count` numbers.
+fn sga_number_slot(res: &Resource, s: u64, name: u32, count: u32) -> Result<Option<u32>, ResourceError> {
     let infos = res.u64(s + 0x20)?;
     if infos == 0 {
         return Ok(None);
     }
     for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
         let slot = res.u32(infos + 12 + k * 8)?;
-        if slot & 3 == 3 && slot >> 20 >= 12 && res.u32(infos + 8 + k * 8)? == name {
+        if slot & 3 == 3 && slot >> 20 >= count * 4 && res.u32(infos + 8 + k * 8)? == name {
             return Ok(Some(slot));
         }
     }
@@ -1344,9 +1445,57 @@ fn read_mask_decal(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> O
     }
 }
 
+/// What the shader at `s` multiplies its picture with, if it is one of GTA V's vehicles.
+fn read_paint(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> Option<PaintLayer> {
+    if !crate::shaders::takes_vehicle_colour(name_hash) {
+        return None;
+    }
+    let value = match layout_gen {
+        Gen::Legacy => legacy_vector(res, s, param::MAT_DIFFUSE_COLOR),
+        Gen::Enhanced => sga_vector(res, s, param::DIFFUSE_COLOR),
+        Gen::Rdr2 => return None,
+    };
+    PaintLayer::of(value.ok()??)
+}
+
+/// How strong the second highlight of the shader at `s` is, if it is one of GTA V's weapons.
+fn read_sheen(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> f32 {
+    if !crate::shaders::name(name_hash).is_some_and(|n| n.starts_with("weapon_")) {
+        return 0.0;
+    }
+    let number = |legacy, enhanced| {
+        let value = match layout_gen {
+            Gen::Legacy => legacy_vector(res, s, legacy).map(|v| v.map(|[x, ..]| x)),
+            Gen::Enhanced => sga_numbers(res, s, enhanced).map(|v| v.map(|[x]| x)),
+            Gen::Rdr2 => return None,
+        };
+        value.ok().flatten().filter(|v| v.is_finite() && *v >= 0.0)
+    };
+    // The game multiplies the two.
+    let strength = number(param::SPECULAR2_INTENSITY, param::SPECULAR2_INTENSITY).unwrap_or(0.0);
+    strength * number(param::SPECULAR_FRESNEL, param::FRESNEL).unwrap_or(1.0)
+}
+
+/// The pass of the shader at `s` (GTA V).
+fn read_bucket(res: &Resource, s: u64, layout_gen: Gen) -> Option<Bucket> {
+    let at = match layout_gen {
+        Gen::Legacy => 0x11,
+        Gen::Enhanced => 0x39,
+        Gen::Rdr2 => return None,
+    };
+    res.u8(s + at).ok().map(Bucket::of)
+}
+
 fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, ResourceError> {
     let (name_hash, refs) = if layout_gen.sga() { read_sga_shader(res, s)? } else { read_legacy_shader(res, s)? };
-    let mut shader = Shader { name_hash, decal: read_mask_decal(res, s, name_hash, layout_gen), ..Default::default() };
+    let mut shader = Shader {
+        name_hash,
+        decal: read_mask_decal(res, s, name_hash, layout_gen),
+        paint: read_paint(res, s, name_hash, layout_gen),
+        sheen: read_sheen(res, s, name_hash, layout_gen),
+        bucket: read_bucket(res, s, layout_gen),
+        ..Default::default()
+    };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
             shader.add_sampler(hash, name);
