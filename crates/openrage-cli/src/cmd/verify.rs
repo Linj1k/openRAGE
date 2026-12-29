@@ -176,6 +176,7 @@ pub(crate) fn run_verify(
         ),
         Gta6Files => cmd_verify_gta6_files(game_dir, path, (true, rebuild), None),
         Gta6Animations | Animations => cmd_verify_animations(game_dir, path, keys),
+        AnimationsRebuild => cmd_verify_animations_rebuild(game_dir, path, keys),
         Gta6Archives | Archives => cmd_verify(game_dir, path, keys),
         Gta4ModelsRebuild => cmd_verify_gta4_models_rebuild(game_dir, path),
         Gta4Models => cmd_verify_gta4_models(game_dir, path),

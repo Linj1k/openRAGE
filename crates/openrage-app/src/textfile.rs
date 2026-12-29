@@ -1,6 +1,6 @@
 //! Binary game files with a text form that turns back into the file: the text tables of all
-//! games ([`crate::texttable`]) and GTA IV's placements, animations, effects, path nodes and
-//! navigation meshes ([`crate::gta4::TextForm`]). Exported and imported the same way.
+//! games ([`crate::texttable`]), GTA IV's placements, animations, effects, path nodes and
+//! navigation meshes, and GTA V's path nodes and navigation meshes ([`crate::gta4::TextForm`]). Exported and imported the same way.
 
 use std::path::Path;
 
@@ -13,14 +13,14 @@ use crate::texttable::{self, Kind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextFile {
     Table(Kind),
-    Gta4(TextForm),
+    Form(TextForm),
 }
 
 impl TextFile {
-    /// The kind of the file called `name`; those only GTA IV has count only if `gta4` (other
-    /// games use some of the same extensions for something else).
-    pub fn of(name: &str, gta4: bool) -> Option<Self> {
-        let form = || TextForm::of(name).filter(|_| gta4).map(Self::Gta4);
+    /// The kind of the file called `name`. Those of one game only ([`TextForm`]) count only if `forms`
+    /// (other games use some of the same extensions for something else).
+    pub fn of(name: &str, forms: bool) -> Option<Self> {
+        let form = || TextForm::of(name).filter(|_| forms).map(Self::Form);
         Kind::of(name).map(Self::Table).or_else(form)
     }
 
@@ -28,7 +28,7 @@ impl TextFile {
     pub fn name(self) -> &'static str {
         match self {
             Self::Table(kind) => kind.name(),
-            Self::Gta4(form) => form.name(),
+            Self::Form(form) => form.name(),
         }
     }
 
@@ -36,7 +36,8 @@ impl TextFile {
     pub fn text_extension(self) -> &'static str {
         match self {
             Self::Table(kind) => kind.text_extension(),
-            Self::Gta4(_) => "txt",
+            Self::Form(form) if form.is_gta5() => "xml",
+            Self::Form(_) => "txt",
         }
     }
 
@@ -45,7 +46,7 @@ impl TextFile {
     pub fn text_file_name(self, name: &str) -> String {
         let stem = match self {
             Self::Table(_) => name.rsplit_once('.').map_or(name, |(stem, _)| stem),
-            Self::Gta4(_) => name,
+            Self::Form(_) => name,
         };
         format!("{stem}.{}", self.text_extension())
     }
@@ -54,7 +55,7 @@ impl TextFile {
     pub fn to_text(self, game: Option<&Path>, data: &[u8]) -> Result<String> {
         Ok(match self {
             Self::Table(kind) => texttable::to_text(kind, data)?.0,
-            Self::Gta4(form) => form.to_text(game, data)?.0,
+            Self::Form(form) => form.to_text(game, data)?.0,
         })
     }
 
@@ -68,7 +69,7 @@ impl TextFile {
                 let same = texttable::to_text(kind, original)?.0 == texttable::to_text(kind, &data)?.0;
                 Ok((!same).then_some(data))
             }
-            Self::Gta4(form) => form.from_text(text, original),
+            Self::Form(form) => form.from_text(text, original),
         }
     }
 }
@@ -78,8 +79,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gta4_kinds_are_only_known_there() {
-        assert_eq!(TextFile::of("a.WAD", true), Some(TextFile::Gta4(TextForm::Animations)));
+    fn kinds_of_one_game_are_only_known_there() {
+        assert_eq!(TextFile::of("a.WAD", true), Some(TextFile::Form(TextForm::Animations)));
         assert_eq!(TextFile::of("a.wad", false), None);
         assert_eq!(TextFile::of("a.gxt2", false), Some(TextFile::Table(Kind::Gxt2)));
         assert_eq!(TextFile::of("a.txt", true), None);
@@ -91,6 +92,7 @@ mod tests {
         assert_eq!(name("american.gxt2"), "american.oxt");
         assert_eq!(name("walk.wad"), "walk.wad.txt");
         assert_eq!(name("core.wpfl"), "core.wpfl.txt");
+        assert_eq!(name("nodes1.ynd"), "nodes1.ynd.xml");
     }
 
     #[test]
@@ -99,6 +101,6 @@ mod tests {
         // Without the last zero byte: laid out differently, but the same names.
         assert_eq!(table.from_text("a\nb\n", b"a\0b").unwrap(), None);
         assert_eq!(table.from_text("a\nc\n", b"a\0b\0").unwrap().unwrap(), b"a\0c\0");
-        assert!(TextFile::Gta4(TextForm::Animations).from_text("", b"no resource").is_err());
+        assert!(TextFile::Form(TextForm::Animations).from_text("", b"no resource").is_err());
     }
 }

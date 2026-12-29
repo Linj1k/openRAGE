@@ -216,7 +216,11 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
     {
         return openrage_app::metadata::load(&dir, keys, vpath);
     }
-    openrage_app::metadata::from_bytes(&read_file(ui, vpath)?)
+    let data = read_file(ui, vpath)?;
+    if let Some(form) = TextForm::of(vpath).filter(|f| f.is_gta5()) {
+        return form.to_xml(&data);
+    }
+    openrage_app::metadata::from_bytes(&data)
 }
 
 /// Shows a metadata file as XML in a read-only editor window.
@@ -278,7 +282,13 @@ pub(crate) fn write_export(
 /// The text form of the file called `name` in the open game, if it has one.
 pub(crate) fn text_file(name: &str) -> Option<TextFile> {
     // By the label: the app state is borrowed while the rows of the list are made.
-    TextFile::of(name, game_label() == "GTA IV")
+    let game = game_label();
+    let forms = TextForm::of(name).is_some_and(|f| match game.as_str() {
+        "GTA IV" => !f.is_gta5(),
+        "GTA V" | "GTA V Enhanced" => f.is_gta5(),
+        _ => false,
+    });
+    TextFile::of(name, forms)
 }
 
 /// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).

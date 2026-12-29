@@ -34,6 +34,11 @@ fn decode_media(d: &[u8], c: &mut MediaCounts) -> Result<()> {
         c.seconds += player.video.duration() as f32;
     } else {
         let g = rage_formats::media::gfx(d)?;
+        // The Flash file it is exported as must give the same movie again.
+        let swf = rage_formats::media::gfx_to_swf(d)?;
+        if rage_formats::media::swf_to_gfx(&swf, d)? != d {
+            bail!("its .swf does not give the movie back");
+        }
         c.movies += 1;
         c.exports += g.exports.len();
     }
@@ -47,7 +52,7 @@ pub(crate) fn cmd_verify_media(game_dir: &Path, within: &str, keys: Option<Arc<G
         check_entries(&starts, |e| rage_formats::media::is_media(&e.name.to_ascii_lowercase()), check_media);
     print_failures(&errors, 30);
     outln!(
-        "{} Scaleform movies ({} exported symbols), {} Bink videos ({:.1} min); {} errors ({:.1}s)",
+        "{} Scaleform movies ({} exported symbols), each the same after .swf and back, {} Bink videos ({:.1} min); {} errors ({:.1}s)",
         t.movies,
         t.exports,
         t.videos,
@@ -117,6 +122,7 @@ check_stats! {
         points: usize,
         duration: f32,
         skipped: usize,
+        written: usize,
     }
 }
 
@@ -140,6 +146,15 @@ fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     if out_of_the_map(&d) {
         c.errors.push(format!("{p}: positions out of the map"));
     }
+    let check: fn(&rage_resource::Resource) -> _ = match ext.as_str() {
+        "ynd" => rage_formats::ynd::check,
+        "ynv" => rage_formats::ynv::check,
+        _ => return,
+    };
+    match parse_resource(a, id, check) {
+        Ok(_) => c.written += 1,
+        Err(e) => c.errors.push(format!("{p}: writing: {e:#}")),
+    }
 }
 
 /// Whether a position of the meshes is not finite or far outside the map.
@@ -154,13 +169,14 @@ pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<G
         check_entries(&starts, |e| rage_formats::paths::is_path_file(&e.name.to_ascii_lowercase()), check_path_file);
     print_failures(&errors, 30);
     outln!(
-        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} errors ({:.1}s)",
+        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} files converted to XML and back; {} errors ({:.1}s)",
         t.files,
         t.nodes,
         t.links,
         t.points,
         t.duration / 3600.0,
         t.skipped,
+        t.written,
         errors.len(),
         started.elapsed().as_secs_f32()
     );
