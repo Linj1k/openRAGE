@@ -63,6 +63,7 @@ impl Source for Gta6 {
         let (model, liveries) =
             rayon::join(|| crate::gta6::vehicles::load(game_dir, path), || vehicles::liveries(game_dir, asset, path));
         let mut model = model?;
+        crate::gta6::vehicles::fit(game_dir, &mut model, &liveries.fitted);
         crate::gta6::vehicles::stickers::offer(&mut model, liveries);
         Ok(model)
     }
