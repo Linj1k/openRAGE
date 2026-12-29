@@ -439,10 +439,11 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     }
     if (i.kind > METAL) {
         // A second, wide highlight brightens the metal itself, in linear light:
-        // the map's red is its strength, green how narrow it is. Less of it than in the
-        // game, as the key light here falls right on the side that is seen.
+        // the map's red is its strength, green how narrow it is. The strongest are held
+        // back (by eye): the key light here falls right on the side that is seen, and washed
+        // the colours out.
         let wide = pow(max(dot(n, normalize(key + v)), 0.0), shine.g * shine.g * 40.0 + 0.001);
-        let sheen = 0.35 * shine.r * shine.r * (i.kind - METAL) * wide;
+        let sheen = 0.9 * shine.r * shine.r * min(i.kind - METAL, 0.4) * wide;
         albedo = pow(min(pow(albedo, vec3<f32>(2.2)) + sheen, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
     }
     let spec = pow(max(dot(n, normalize(key + v)), 0.0), gloss) * strength * 1.4;

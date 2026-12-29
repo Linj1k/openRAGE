@@ -107,7 +107,8 @@ Grundspiel.
 - **Fahrzeuge:** `matDiffuseColor` (Enhanced `DiffuseColor`) ist eine eigene Farbe oder, als (2, n, n), ein Platz der
   Lackierung: 1 Haupt-, 2 Zweitfarbe, 4 Räder, 5 keine, 6 Innenraum, 7 Armaturenbrett (`drawable::PaintLayer`).
 - **Waffen:** Ein Alpha von 32 bis 160 wählt die Spalte der Palette, sonst gilt das Bild selbst (`assets/tint.rs`). Dazu
-  kommt ein zweiter, breiter Glanz auf dem Metall; im Bild ist er schwächer als im Spiel (Faktor 0,35, nach Augenmaß).
+  kommt ein zweiter, breiter Glanz auf dem Metall; im Bild ist seine Stärke nach Augenmaß
+  begrenzt (`gpu.rs`), sonst bleichen bunte Waffen aus.
 - **Peds:** Der Ordner eines Patches enthält nur geänderte Körperteile; der Rest kommt aus der Version davor.
 
 ### Kategorien in GTA VI

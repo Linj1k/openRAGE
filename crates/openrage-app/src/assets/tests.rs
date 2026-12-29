@@ -644,12 +644,12 @@ fn pictures_of_an_older_look_are_made_again() {
     let root = std::env::temp_dir().join(format!("openrage-looks-{}", std::process::id()));
     let picture = |game: &str| root.join(game).join(Category::Peds.key()).join("someone.webp");
     let draw = || {
-        for game in ["gta5", "rdr2"] {
+        for game in ["gta5", "modded/gta5", "rdr2"] {
             std::fs::create_dir_all(picture(game).parent().unwrap()).unwrap();
             std::fs::write(picture(game), b"").unwrap();
         }
     };
-    let left = || ["gta5", "rdr2"].map(|game| picture(game).exists());
+    let left = || ["gta5", "modded/gta5", "rdr2"].map(|game| picture(game).exists());
     draw();
     super::thumbs::drop_outdated(&root);
     let first = left();
@@ -657,5 +657,5 @@ fn pictures_of_an_older_look_are_made_again() {
     super::thumbs::drop_outdated(&root);
     let second = left();
     std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!((first, second), ([false, true], [true, true]));
+    assert_eq!((first, second), ([false, false, true], [true; 3]));
 }

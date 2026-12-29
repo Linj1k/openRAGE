@@ -49,21 +49,25 @@ const LOOKS: [(&str, &str, &[Category]); 3] = [
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {
     for (game, look, categories) in LOOKS {
-        let pictures = root.join(game);
-        let mark = pictures.join("look");
-        if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
-            for category in categories {
-                let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+        for pictures in [root.join(game), root.join(MODDED).join(game)] {
+            let mark = pictures.join("look");
+            if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
+                for category in categories {
+                    let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+                }
+                let _ = std::fs::write(mark, look);
             }
-            let _ = std::fs::write(mark, look);
         }
     }
 }
 
+/// Below the thumbnail folder: see [`modded_root`].
+const MODDED: &str = "modded";
+
 /// The folder of pictures rendered again for assets a mod changes; they are
 /// shown instead of the others while the mod is there.
 pub fn modded_root() -> Option<PathBuf> {
-    Some(cache_root()?.join("modded"))
+    Some(cache_root()?.join(MODDED))
 }
 
 /// The camera of a category's preview pictures: vehicles and props from the
