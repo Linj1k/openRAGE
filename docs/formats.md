@@ -88,7 +88,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cfg` | Controls | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.vdf` | Steam install script | text | – | as text | – | full |  |
 | `.lua` `.cs` | Script source | text | – | as text | – | full |  |
-| `.exe` | Program | picture | – | – | – | view only | Its icon is shown; program code is never changed. |
+| `.exe` | Program | picture | – | – | – | view only | Its icon, if it has one, is shown; program code is never changed. |
 | `.dll` | Program library | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.pdf` | PDF document | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
@@ -157,7 +157,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cfg` | Settings | text | – | as text | – | full |  |
 | `.vdf` | Steam install script | text | – | as text | – | full |  |
 | `.lua` `.cs` | Script source | text | – | as text | – | full |  |
-| `.exe` | Program | picture | – | – | – | view only | Its icon is shown; program code is never changed. |
+| `.exe` | Program | picture | – | – | – | view only | Its icon, if it has one, is shown; program code is never changed. |
 | `.dll` | Program library | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
@@ -226,7 +226,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cfg` | Settings | text | – | as text | – | full |  |
 | `.vdf` | Steam install script | text | – | as text | – | full |  |
 | `.lua` `.cs` | Script source | text | – | as text | – | full |  |
-| `.exe` | Program | picture | – | – | – | view only | Its icon is shown; program code is never changed. |
+| `.exe` | Program | picture | – | – | – | view only | Its icon, if it has one, is shown; program code is never changed. |
 | `.dll` | Program library | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
@@ -283,7 +283,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cfg` | Settings | text | – | as text | – | full |  |
 | `.vdf` | Steam install script | text | – | as text | – | full |  |
 | `.lua` `.cs` | Script source | text | – | as text | – | full |  |
-| `.exe` | Program | picture | – | – | – | view only | Its icon is shown; program code is never changed. |
+| `.exe` | Program | picture | – | – | – | view only | Its icon, if it has one, is shown; program code is never changed. |
 | `.dll` | Program library | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
@@ -355,7 +355,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cfg` | Settings | text | – | as text | – | full |  |
 | `.config` | Settings | text | – | as text | – | full |  |
 | `.lua` `.cs` | Script source | text | – | as text | – | full |  |
-| `.exe` | Program | picture | – | – | – | view only | Its icon is shown; program code is never changed. |
+| `.exe` | Program | picture | – | – | – | view only | Its icon, if it has one, is shown; program code is never changed. |
 | `.dll` | Program library | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.xvd` | Console disk image | – | – | – | – | bytes only | Belongs to the console's system, not to the game's data. |
