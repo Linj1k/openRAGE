@@ -68,6 +68,13 @@ impl Replacement {
         if matches!(t.place, Place::Child(_)) {
             self.lines.push(format!("parts {} → the model of {}", t.parts.join(", "), t.names.join(", ")));
         }
+        if !t.unknown_joints.is_empty() {
+            let names = listed(&t.unknown_joints.iter().cloned().collect::<Vec<_>>());
+            self.warnings.push(format!(
+                "{place}the skeleton has no bones with these names, so what the file binds to them takes the bones of \
+                 the original's nearest vertex: {names}"
+            ));
+        }
         if t.uses_own_weights() {
             self.lines.push(format!("{place}bones and weights from the file"));
         } else if t.is_skinned() {

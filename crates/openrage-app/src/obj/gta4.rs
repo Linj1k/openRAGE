@@ -46,7 +46,7 @@ fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Targe
     let pieces = w::rigid_pieces_at(template, place)?;
     if !pieces.is_empty() {
         let skeleton = w::read_at(template, place)?.skeleton.unwrap_or_default();
-        t.rig = Some(skin::Rig { skeleton, nearest: None, slots: None });
+        t.rig = Some(skin::Rig { skeleton, nearest: None, slots: None, cloth: Vec::new() });
         return Ok(t.with_bones(Bones::of_pieces(&pieces)));
     }
     if !w::is_skinned_at(template, place)? {
@@ -55,7 +55,7 @@ fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Targe
     let original = w::read_at(template, place)?;
     let skeleton = original.skeleton.unwrap_or_default();
     let nearest = Weights::from_meshes(&original.meshes);
-    t.rig = Some(skin::Rig { skeleton: skeleton.clone(), nearest, slots: None });
+    t.rig = Some(skin::Rig { skeleton: skeleton.clone(), nearest, slots: None, cloth: Vec::new() });
     if place != Place::Main {
         return Ok(t);
     }
