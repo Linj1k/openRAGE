@@ -112,6 +112,9 @@ fn print_model(model: &openrage_app::models::LoadedModel) {
             model.drawables[p.drawable].0
         );
     }
+    if model.liveries.has_choice() {
+        outln!("{} liveries: {}", model.liveries.names.len(), model.liveries.names.join(", "));
+    }
     outln!("{} materials:", model.materials.len());
     for m in &model.materials {
         let kind = if m.paint {
@@ -961,7 +964,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     let yldb = texttable::is_rdr2_text_table(path)
         && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio configurations (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
     register_names(game_dir);
     let data = if yldb { texttable::rdr2_file(game_dir, path)? } else { read_text_source(game_dir, path, keys)? };
     let (text, count) = texttable::to_text(kind, &data)?;

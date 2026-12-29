@@ -13,6 +13,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     let label = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name)).unwrap_or("Game");
     GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
     ui.set_settings_game(label.into());
+    ui.set_takes_openformats(takes_openformats());
     ui.set_settings_game_dir(
         with_app(|a| a.game_dir.as_ref().map(|d| d.display().to_string())).unwrap_or_default().into(),
     );
@@ -187,20 +188,29 @@ fn hand_not_found(
 }
 
 /// [`navigate`] on the UI thread, for code that reads the new listing right
-/// away (after writing into an archive, after undo).
-pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) {
+/// away (after writing into an archive, after undo). False when the place cannot be shown.
+pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) -> bool {
     if navigate_special(ui, path, record) {
-        return;
+        return true;
     }
     let Some((dir, keys, overlay)) = with_app(|a| {
         // Drops the result of a navigation still running.
         a.navigate_generation.fetch_add(1, Ordering::Relaxed);
         a.game_dir.clone().map(|d| (d, a.keys.clone(), a.overlay))
     }) else {
-        return;
+        return false;
     };
     let result = browser::list(&dir, path, keys.clone(), overlay);
-    show_listing(ui, result, &dir, keys, overlay, record);
+    show_listing(ui, result, &dir, keys, overlay, record)
+}
+
+/// Shows `path` again, or the nearest folder above it that is still there.
+pub(crate) fn navigate_nearest(ui: &AppWindow, path: &str) {
+    let mut target = path.to_owned();
+    while !navigate_now(ui, &target, false) {
+        let Some(parent) = browser::parent(&target) else { break };
+        target = parent;
+    }
 }
 
 /// Search results, changes and history are not folders; true when `path` was one.
@@ -342,6 +352,9 @@ pub(crate) fn folder_action(ui: &AppWindow, action: &str) {
             }
         }
         "reveal" => reveal_folder(ui),
+        "copy" | "cut" => clipboard_ui::take(ui, action == "cut"),
+        "paste" => clipboard_ui::paste(ui),
+        "new-archive" => new_archive_ui::ask_here(ui),
         _ => log::warn!("Unknown folder action {action:?}"),
     }
 }
@@ -453,7 +466,14 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
     let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(item.kind, ItemKind::File)
         && item.mark != Some(Mark::Removed)
-        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
+        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item) || is_gta4_text(&ext))
+}
+
+/// Extensions of text files only GTA IV has: settings of breakable objects, shaders, decisions of peds and zones,
+/// and binary files shown as text ([`TextForm`]).
+fn is_gta4_text(ext: &str) -> bool {
+    const TEXT: [&str; 10] = ["tune", "sps", "dcl", "cmb", "ped", "zon", "rrr", "whm", "rbs", "srl"];
+    TEXT.contains(&ext) && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
 }
 
 /// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
@@ -637,6 +657,11 @@ pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
 }
 
+/// Whether the open game's files can be openFormats: other games have models and textures of the same names.
+pub(crate) fn takes_openformats() -> bool {
+    !matches!(game_label().as_str(), "GTA IV" | "RDR2" | "GTA VI")
+}
+
 /// Fills the info panel header and metadata table.
 pub(crate) fn set_info(ui: &AppWindow, title: &str, path: &str, meta: &Meta, icon: (&str, slint::Color)) {
     ui.set_info_title(title.into());
@@ -803,7 +828,10 @@ fn archive_rows(location: &Location) -> Meta {
         Location::Gta4(a, _) => {
             let mut meta = vec![kv("Type", "Inside a GTA IV archive")];
             meta.extend(gta4_archive_info(a));
-            meta.push(note("Read-only. Extract… saves files as stored (resources as RSC5 files, like OpenIV)."));
+            meta.push(note(
+                "Changes go into the update folder, or into the archive itself with its original kept, as chosen in \
+                 Settings. Extract… saves files as stored (resources as RSC5 files, like OpenIV).",
+            ));
             meta
         }
         Location::Archive(rpf, _) => vec![
