@@ -112,6 +112,9 @@ fn print_model(model: &openrage_app::models::LoadedModel) {
             model.drawables[p.drawable].0
         );
     }
+    if model.liveries.has_choice() {
+        outln!("{} liveries: {}", model.liveries.names.len(), model.liveries.names.join(", "));
+    }
     outln!("{} materials:", model.materials.len());
     for m in &model.materials {
         let kind = if m.paint {
