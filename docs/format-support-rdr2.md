@@ -34,6 +34,8 @@ files. That is not repeated in the table.
 | Animation dictionaries `.yad` | yes, the same XML as `.ycd` | new frames: CLI `xml --set` | XML (CLI) | no |
 | Animation scenes `.yas`, `.ych` | yes, as XML | yes: CLI `xml --set` | XML (CLI) | no |
 | Frame filters `.yfd`, pose matchers `.ypmd` | yes, as XML: CLI (`text`, `xml`) | yes: CLI `xml --set`; tracks and samples added and removed; points of a pose stay, as their hash is not known | XML (CLI) | no |
+| Move networks `.mrf` | yes, as XML: CLI (`text`, `xml`); a few files with nodes or conditions not understood are refused | yes: weights, rates, durations, conditions, names of clips (CLI `xml --set`); nodes and links stay | XML (CLI) | no |
+| Parametrised motions `.ypm` | no: a tree of objects with many numbers, only partly understood | no | no | no |
 | Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: CLI `xml --set`; nothing added or removed | XML (CLI) | no |
 | Navigation meshes `.ynv` | yes, as XML: CLI (`text`, `xml`) | values: CLI `xml --set`; nothing added or removed | XML (CLI) | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
