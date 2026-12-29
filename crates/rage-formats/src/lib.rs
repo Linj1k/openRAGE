@@ -29,9 +29,9 @@ pub use meta::{names, psin, pso, rbf, xml};
 pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write, ydr_xml};
 pub use script::{sco, script6, ysc};
 pub use text::{gxt, gxt2, ldb, ldb_write};
-pub use texture::{alias, bc7, bcpack, dds, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
+pub use texture::{alias, bc7, bcpack, dds, embed_rdr2, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
 pub use video::{bink, media};
-pub use world::{hmap, msk, nod, paths, pt6, wnv, wpfl, wpl, ypt, ypt_edit, ypt_model, ypt_script};
+pub use world::{hmap, msk, nod, paths, pt6, wnv, wpfl, wpl, ynd, ynv, ypt, ypt_edit, ypt_model, ypt_script};
 
 /// Encodes RGBA8 pixels as a PNG file.
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ::png::EncodingError> {

@@ -47,6 +47,8 @@ impl Target {
     /// Reads the file, and refuses one that cannot be written before anyone picks a file for it.
     fn read(ui: &AppWindow, vpath: &str, how: ImportAs) -> anyhow::Result<Self> {
         match how {
+            // GTA V's path nodes and navigation meshes: XML too, but no metadata.
+            ImportAs::Xml if let Some(kind) = text_file(vpath) => Ok(Self::Text(kind, read_file(ui, vpath)?)),
             ImportAs::Xml => {
                 let original = read_metadata(vpath)?;
                 anyhow::ensure!(original.is_writable(), "files of this kind can be read but not written yet");

@@ -11,7 +11,8 @@
 //!
 //! What is worn is coloured in one of three ways: by a picture, by a mask
 //! that says which of the item's three palette colours goes where, or (most
-//! clothes) by the game itself, where the file only has an average colour.
+//! clothes) by the game itself, from the set of materials the item names (see
+//! [`super::surfaces`]). Of some of these the file has an average colour, too.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -54,6 +55,8 @@ const COMPONENTS: &str = "hash_FB5BB20D";
 /// colours picked from it, and its tags.
 const PARENT: &str = "hash_080EEC39";
 const PALETTE: &str = "hash_5ECF9331";
+/// An item's set of materials.
+const MATERIALS: &str = "hash_E13EBAF8";
 const PICKS: [&str; 3] = ["hash_C4D75D79", "hash_F4FB3DEC", "hash_AB5D2A85"];
 const TAGS: &str = "hash_12F85293";
 /// The tag with the head a person has in place of the base head.
@@ -86,6 +89,7 @@ struct Item {
     parent: u32,
     palette: u32,
     picks: [u8; 3],
+    materials: u32,
     head: Option<u32>,
     states: Vec<State>,
 }
@@ -107,8 +111,12 @@ pub(crate) struct Piece {
     pub head: Option<u32>,
     /// The colour picture (0: none).
     pub albedo: u64,
-    /// Its average colour, or the one picked for it.
+    /// Its average colour.
     pub colour: Option<[u8; 3]>,
+    /// The one picked for the whole piece.
+    pub picked: Option<[u8; 3]>,
+    /// Its set of materials (0: none).
+    pub materials: u32,
     /// The colours picked from the palette; `None` without one.
     pub palette: Option<[Option<[u8; 3]>; 3]>,
 }
@@ -191,7 +199,9 @@ impl Kit {
             model,
             head: line.iter().find_map(|item| item.head),
             albedo: states.iter().map(|s| s.albedo).find(|a| *a != 0).unwrap_or(0),
-            colour: states.iter().find_map(|s| s.colour).or(first),
+            colour: states.iter().find_map(|s| s.colour),
+            picked: first,
+            materials: line.iter().map(|item| item.materials).find(|m| *m != 0).unwrap_or(0),
             palette,
         })
     }
@@ -205,6 +215,7 @@ impl Item {
             parent: child_hash(item, PARENT).unwrap_or_default(),
             palette: child_hash(item, PALETTE).unwrap_or_default(),
             picks: PICKS.map(|name| number(item, name).and_then(|n| u8::try_from(n).ok()).unwrap_or(NO_PICK)),
+            materials: child_hash(item, MATERIALS).unwrap_or_default(),
             head: list(item, TAGS).into_iter().find(tag).and_then(first).map(|v| value_hash(&v)).filter(|h| *h != 0),
             states: list(item, "States").into_iter().map(State::read).collect(),
         }
@@ -492,7 +503,20 @@ pub(crate) fn colouring(piece: &Piece, stored: &dyn Fn(u64) -> Option<Texture>) 
             _ => return Some(Colouring { texture: Texture { data: Vec::new(), ..texture }, picture: true }),
         }
     }
-    Some(Colouring { texture: plain(piece.colour?), picture: false })
+    Some(Colouring { texture: plain(piece.colour.or(piece.picked)?), picture: false })
+}
+
+/// How far apart (of 255, over the channels) the average colour of a piece and the first colour of its
+/// materials are at most: what is farther has a print or a pattern that is not read. Of five eighths of
+/// the pieces with both it is less.
+const SAME: u32 = 32;
+
+/// Whether the colours of the set of materials are those of the piece; without an average colour
+/// nothing speaks against them.
+pub(crate) fn fits(piece: &Piece, slots: &super::surfaces::Slots) -> bool {
+    let (Some(average), Some(first)) = (piece.colour, slots[0]) else { return true };
+    let apart: u32 = first.iter().zip(average).map(|(a, b)| u32::from(a.abs_diff(b))).sum();
+    apart <= SAME * 3
 }
 
 /// A plain texture of an average colour, named after it.

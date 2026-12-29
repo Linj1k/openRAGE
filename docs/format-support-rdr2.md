@@ -16,10 +16,18 @@ Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
+Files and folders can be copied and pasted in the file list (GUI), also out of
+and into nested archives. Cut works for what the game's archive does not have
+itself, and inside nested archives: the mod loader cannot hide a file of the
+game. The same goes for renaming and deleting folders. An empty folder can only be
+made beside the game's own files, not in a nested archive, whose folders are only
+parts of the files' names. Files whose name is not known (`hash/…`) are only pasted into folders on
+disk.
+
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
-| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
-| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | library only (`ytd_rdr2::create`) |
+| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | an empty one inside an archive (GUI); whether the mod loader hands a new one to the game is not tested |
+| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | from a folder of pictures: CLI `new-ytd` |
 | Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
@@ -27,11 +35,11 @@ files. That is not repeated in the table.
 | Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
-| Textures inside models | shown on the model; exported as DDS with the XML | no | no | no |
+| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; not add or remove (GUI; CLI `textures --set`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML: clips, timing and frames, CLI `xml`; `ycd-write` reads it back | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set` | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
-| Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
+| Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
@@ -181,6 +189,10 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
   whose weights are those of the export keeps the original's, also where a glTF cannot say
   them (more than four per vertex, bones only the part has, as in hair). If they were
   changed, the whole mesh gets the file's four per vertex.
+- A ped's part (`uppertorso_mr1_018.ydd`) is exported on the skeleton of the people it fits, which
+  its name says. A file can also bind vertices to bones the part did not use before, up to 255 for
+  one model: a whole character in place of a shirt, say (the ped's other parts are still worn over
+  it). Cloth the game simulates keeps the original's values. None of this was tried in the game.
 - A glTF of a model coloured from a palette has a material for every colour. They go back
   to their shader, and the vertices to the palette rows of the original's nearest ones.
 - What the file does not say (second texture coordinates, tangents, masks) comes from the
@@ -261,8 +273,17 @@ block, 8 bytes each. Many of the game's files have no room for more pages than t
 a model that grew to two pages stopped the game. So every writer leaves that room and fills
 a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
+## Audio
+
+Nearly all sounds are Vorbis, which OpenRAGE cannot encode. A replaced sound is stored in a form some of the game's
+own sounds have: 16-bit PCM, or IMA ADPCM in the containers whose chunks are packed sound by sound. It takes more room
+than before. Its loop point (if it still lies in the sound) and headroom stay, as do chunks OpenRAGE does not know.
+Whether the game plays such a sound in a container that otherwise holds Vorbis was not tried. Most containers have no
+known name, without which Lenny's Mod Loader does not find a replacement: `audio --replace … --save FILE` writes the
+new container to a file.
+
 ## What is missing, by value for modding
 
-1. Audio `.awc`.
-2. Textures inside models, then the cloth and the child meshes of `.yft`.
+1. Streamed audio `.awc`.
+2. The cloth and the child meshes of `.yft`.
 3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

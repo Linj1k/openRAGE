@@ -32,6 +32,7 @@ pub mod pictures;
 pub mod plugins;
 pub mod progress;
 pub mod rdr2;
+pub mod reimport;
 pub mod render;
 pub mod setup;
 pub mod suggest;
@@ -49,7 +50,7 @@ pub mod xmltree;
 // the like working.
 pub use gta4::{cutscene as gta4_cutscene, effects as gta4_effects};
 pub use gta6::{models as gta6_models, rpf9, textures as gta6_textures, world as gta6_world};
-pub use mods::{asi, defragment, dlc_pack, install, journal, mod_loader, new_archive, oiv, repack};
+pub use mods::{asi, defragment, disk, dlc_pack, install, journal, mod_loader, new_archive, oiv, repack, transfer};
 pub use rdr2::{install as rdr2_install, metaped, tint};
 
 use std::sync::Arc;

@@ -57,12 +57,16 @@ impl Source for Gta6 {
 
     fn load(&self, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
         let path = asset.model_path.as_ref().with_context(|| format!("{} has no model", asset.name))?;
+        if asset.category == Category::Weapons {
+            return crate::models::load(game_dir, None, &crate::gta6::guns::finest(game_dir, path));
+        }
         if asset.category != Category::Vehicles {
             return crate::models::load(game_dir, None, path);
         }
         let (model, liveries) =
             rayon::join(|| crate::gta6::vehicles::load(game_dir, path), || vehicles::liveries(game_dir, asset, path));
         let mut model = model?;
+        crate::gta6::vehicles::fit(game_dir, &mut model, &liveries.fitted);
         crate::gta6::vehicles::stickers::offer(&mut model, liveries);
         Ok(model)
     }

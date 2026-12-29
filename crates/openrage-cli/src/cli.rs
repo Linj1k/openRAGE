@@ -121,7 +121,8 @@ pub(crate) enum Command {
         /// Instead of archives, read every collision file (.ybn) and build its meshes.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
-        /// Instead of archives, read every path file (.ynd nodes, .yvr and .ywr recordings).
+        /// Instead of archives, read every path file (.ynd nodes, .yvr and .ywr recordings), and
+        /// write the path nodes and navigation meshes (.ynv) anew from their XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
         /// Instead of archives, disassemble every script (.ysc) and check every jump.
@@ -140,8 +141,8 @@ pub(crate) enum Command {
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
-        /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
-        /// anew, and check that it reads back the same.
+        /// With --animations: write every GTA V .ycd anew from its XML, as it is and with every
+        /// animation stored anew, and check that it reads back the same; GTA IV: every .wad.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
@@ -165,11 +166,13 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), or a Red Dead Redemption 2
-    /// collision or model (.ybn, .ydr, .ydd, .yft, which `replace-model` reads back) or clip
-    /// dictionary (.ycd, which `ycd-write` reads back), to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), or a Red Dead
+    /// Redemption 2 collision or model (.ybn, .ydr, .ydd, .yft) to XML.
+    ///
+    /// What reads the XML back: `replace-model` for collisions and models; for the others `import-xml` (GTA V) and
+    /// `--set` (Red Dead Redemption 2), or `ycd-write` for a clip dictionary as a file of its own.
     Xml {
-        /// Virtual path of the file; for a Red Dead Redemption 2 collision or model also a file on disk.
+        /// Virtual path of the file; for a clip dictionary, or a Red Dead Redemption 2 collision or model, also a file on disk.
         path: String,
         /// Write the XML to this file instead of printing it.
         #[arg(short, long)]
@@ -178,13 +181,14 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         tree: bool,
         /// RDR2: write this XML file, an edited copy of what `--out` gives, back into the metadata
-        /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
+        /// file or clip dictionary (.ymap, .ytyp, .ymt, .ymf, .ycd; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
-    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
-    /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
-    /// can be used; fields left out of the XML become zero.
+    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) or clip dictionary (.ycd)
+    /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
+    /// original file describes can be used; fields left out of the XML become zero. Of a clip
+    /// dictionary, the frames of animations and the timing of clips can change.
     /// GTA VI (#mt, #map, #typ, #ldbmt, psin, rbf0, …): takes the values of the edited XML, and in
     /// files whose layout allows it longer texts, added and removed entries of lists.
     ImportXml {
@@ -219,7 +223,7 @@ pub(crate) enum Command {
         stored: bool,
     },
     /// RDR2: write a clip dictionary (.ycd) with new animations, for a resource's `stream`
-    /// folder. The XML (`RDR2ClipDictionary`, as animation exporters write it) gives the
+    /// folder. The XML (`RDR2ClipDictionary`, as `openrage xml` and animation exporters write it) gives the
     /// dictionary's name, the clip's name and timing and the frames of the animations; everything
     /// else comes from the template, whose animations must have the same names and track lists.
     YcdWrite {
@@ -386,12 +390,14 @@ pub(crate) enum Command {
         /// own triangles (those without primitives), then check that it reads back the same.
         /// With --anims: write every animation anew from its own frames and check that it reads
         /// back the same.
+        /// With --audio (Red Dead Redemption 2): write the plain sounds of every container anew, which must give the
+        /// same file, and new audio for its first sound, which must change nothing else.
         /// With --models: export every drawable and dictionary (.ydr, .ydd) as XML, build it again
         /// from that XML and check that it gives the same XML.
         #[arg(long, requires = "rebuildable")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta"])]
         audio: bool,
         /// Instead of only reading files, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
@@ -415,6 +421,10 @@ pub(crate) enum Command {
         /// For a .gfx: write it as a Flash file (.swf) for Flash tools such as JPEXS or Ruffle.
         #[arg(long)]
         swf: Option<PathBuf>,
+        /// GTA V: write an edited Flash file (from --swf) back as the .gfx (mods folder; undo with
+        /// `openrage undo`). Refused if the tool that saved it dropped Scaleform's own tags.
+        #[arg(long, value_name = "SWF")]
+        import_swf: Option<PathBuf>,
     },
     /// Disassemble a script (.ysc): functions, jumps, strings and native calls.
     Script {
@@ -432,7 +442,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv).
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv), or GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML.
     Text {
         /// Virtual path of the file.
         path: String,
@@ -605,7 +615,8 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give the sounds of GTA IV and GTA V new audio from WAV files,
+    /// optionally export them as WAV, give the sounds of GTA IV, GTA V and
+    /// Red Dead Redemption 2 new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
         /// Virtual path of the .awc or .rel file, or GTA IV sound file.
@@ -613,10 +624,12 @@ pub(crate) enum Command {
         /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
-        /// GTA IV and GTA V: give sounds the audio of this WAV file (repeatable). The sounds of a bank or
-        /// container are found by the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's
-        /// name). A streamed sound of GTA IV (radio, cutscenes) takes one file; the channels of a GTA V
-        /// stream are found by name too. GTA V's sounds need mono files.
+        /// GTA IV, GTA V and Red Dead Redemption 2: give sounds the audio of this WAV file (repeatable).
+        /// The sounds of a bank or container are found by the file's name (`doors_0a1b2c3d.wav`, as
+        /// exported, or the sound's name). A streamed sound of GTA IV (radio, cutscenes) takes one file;
+        /// the channels of a GTA V stream are found by name too. GTA V's sounds need mono files.
+        /// Red Dead Redemption 2's streams cannot be changed, and its new sounds are stored as PCM or
+        /// ADPCM, as some of the game's own are.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
@@ -767,6 +780,9 @@ pub(crate) enum Command {
         install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
+    ///
+    /// An exported file (`x.ymt.xml` or `x.swf` for `x.ymt` or `x.gfx`) becomes the game's format again, with the
+    /// file that is there as its template; without one it is refused, except a movie.
     ///
     /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
     /// form (`x.#mt.xml`, `x.#dr.obj`, `x.swf`, a picture for a `.#td`) becomes the game's format again.
@@ -999,7 +1015,7 @@ pub(crate) enum AsiCommand {
 pub(crate) enum ArchiveCommand {
     /// Create an empty archive.
     New {
-        /// The new archive (a local path ending in .rpf).
+        /// The new archive (a local path ending in .rpf; GTA IV: .img).
         file: PathBuf,
         /// Replace an existing file outside the game folder.
         #[arg(short, long)]
@@ -1007,6 +1023,7 @@ pub(crate) enum ArchiveCommand {
     },
     /// Pack a folder into a new archive: subfolders become folders, subfolders
     /// named `*.rpf` nested archives, files starting with `RSC7` resources.
+    /// With an --out ending in .img: an image archive of GTA IV, which holds no folders.
     Pack {
         /// The folder to pack.
         dir: PathBuf,

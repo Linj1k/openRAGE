@@ -216,3 +216,15 @@ fn a_normal_map_is_no_colour() {
     assert_eq!(Surface::of(shader), Some(Surface::Paint));
     assert_eq!(shader.sampler(param::BUMP_TEX), Some(NORMALS[0]), "stays where it belongs");
 }
+
+#[test]
+fn a_fitted_part_lies_where_its_bone_is() {
+    let mesh = Mesh { positions: vec![[1.0, 0.0, 0.0]], normals: vec![[1.0, 0.0, 0.0]], ..Mesh::default() };
+    // Turned a quarter around z and moved back.
+    let mut bone = math::IDENTITY;
+    (bone[0], bone[1], bone[4], bone[5], bone[13]) = (0.0, 1.0, -1.0, 0.0, -3.0);
+    let bed = seated(Drawable { meshes: vec![mesh], ..Drawable::default() }, &bone);
+    let mesh = &bed.meshes[0];
+    assert_eq!(mesh.positions, [[0.0, -2.0, 0.0]]);
+    assert_eq!(mesh.normals, [[0.0, 1.0, 0.0]]);
+}

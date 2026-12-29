@@ -529,3 +529,38 @@ fn a_fixed_model_names_no_bones_unless_it_stands_on_one() {
     assert_eq!(fixed_bones_rdr2_at(&t, Place::Main).unwrap(), [3]);
     assert_eq!(bone_slots_rdr2_at(&t, Place::Main, 0).unwrap(), None);
 }
+
+/// The template with a list of bone tags for its model.
+fn tagged_template(tags: &[u16]) -> Resource {
+    let mut t = skinned_template();
+    let model = template_geometries(&t, SYS).unwrap()[0].model;
+    let table = SYS + t.system.len() as u64;
+    t.system.extend(tags.iter().flat_map(|t| t.to_le_bytes()));
+    t.system.resize(t.system.len().next_multiple_of(16), 0);
+    let s = &mut t.system[(model - SYS) as usize..];
+    put_u64(s, 0x28, table);
+    s[0x30] = tags.len() as u8;
+    s[0x31] = 1;
+    t
+}
+
+#[test]
+fn a_models_bone_list_can_grow() {
+    let slots = |t: &Resource| bone_slots_rdr2_at(t, Place::Main, 0).unwrap().unwrap();
+    let t = tagged_template(&[5, 6, 7, 8]);
+    let wider = with_bones_rdr2_at(&t, Place::Main, &[7, 90, 91]).unwrap();
+    // The indices of the vertices there are stay valid.
+    assert_eq!(slots(&wider), BoneSlots { bones: vec![5, 6, 7, 8, 90, 91], by_tag: true });
+    let mut mesh = quad(0);
+    mesh.blend = vec![crate::model::ydr_write::Blend { bones: [5, 0, 0, 0], weights: [1.0, 0.0, 0.0, 0.0] }; 4];
+    let out = replace_meshes_rdr2(&wider, &[mesh]).unwrap();
+    assert_eq!(slots(&out).bones.len(), 6);
+    assert_eq!(stream(&out, SLOT_INDICES, 4)[0][0], 5);
+
+    assert_eq!(with_bones_rdr2_at(&t, Place::Main, &[5, 6]).unwrap().system, t.system);
+    let many: Vec<u16> = (100..400).collect();
+    assert!(with_bones_rdr2_at(&t, Place::Main, &many).is_err());
+    // A model that numbers its bones has no list.
+    let numbered = skinned_template();
+    assert_eq!(with_bones_rdr2_at(&numbered, Place::Main, &[90]).unwrap().system, numbered.system);
+}

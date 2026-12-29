@@ -38,15 +38,29 @@ pub fn cache_root() -> Option<PathBuf> {
 
 /// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
 /// are all made on this computer, and those of an older version are made again.
-const GTA6_LOOK: &str = "2";
+const GTA6_LOOK: &str = "3";
+
+/// The same for GTA IV's vehicles and peds (2: vehicles with their signs and liveries; 3: with the
+/// extras of one vehicle, peds without a second pair of legs).
+const GTA4_LOOK: &str = "3";
 
 /// The same for RDR2, whose pictures are all made on this computer, too.
 const RDR2_LOOK: &str = "1";
 
-/// Removes GTA VI's pictures that show the models as an older version drew them.
+/// Removes the pictures that show the models as an older version drew them.
 fn drop_outdated(root: &Path) {
-    if root.join("gta6").is_dir() {
-        keep_look(&root.join("gta6"), GTA6_LOOK);
+    drop_older(&root.join("gta6"), GTA6_LOOK, &Category::ALL);
+    drop_older(&root.join("gta4"), GTA4_LOOK, &[Category::Vehicles, Category::Peds]);
+}
+
+/// Removes the pictures of `categories` below a game's folder, unless they were made with `look`.
+fn drop_older(pictures: &Path, look: &str, categories: &[Category]) {
+    let mark = pictures.join("look");
+    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
+        for category in categories {
+            let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+        }
+        let _ = std::fs::write(mark, look);
     }
 }
 
@@ -55,21 +69,11 @@ fn drop_outdated(root: &Path) {
 pub(super) fn drop_outdated_rdr2(game_dir: &Path) {
     let (Some(root), Some(stamp)) = (cache_root(), crate::rdr2::index_stamp(game_dir)) else { return };
     let look = format!("{RDR2_LOOK} {stamp}");
-    keep_look(&root.join("rdr2"), &look);
-    keep_look(&root.join("modded").join("rdr2"), &look);
-}
-
-/// Removes the pictures of a game's folder unless they were made with this look, and notes it down.
-fn keep_look(pictures: &Path, look: &str) {
-    let mark = pictures.join("look");
-    if std::fs::read_to_string(&mark).ok().as_deref() == Some(look) {
-        return;
+    for pictures in [root.join("rdr2"), root.join("modded").join("rdr2")] {
+        // The look is noted down before the first picture: they belong to this index.
+        let _ = std::fs::create_dir_all(&pictures);
+        drop_older(&pictures, &look, &Category::ALL);
     }
-    for category in super::Category::ALL {
-        let _ = std::fs::remove_dir_all(pictures.join(category.key()));
-    }
-    let _ = std::fs::create_dir_all(pictures);
-    let _ = std::fs::write(mark, look);
 }
 
 /// The folder of pictures rendered again for assets a mod changes; they are
@@ -116,7 +120,7 @@ fn shows_its_back(model: &LoadedModel, towards: [f32; 2]) -> bool {
     let (mut facing, mut whole) = (0.0, 0.0);
     for (part, d) in model.shown(&model.default_visibility()) {
         for mesh in d.meshes.iter().filter(|m| m.normals.len() == m.positions.len()) {
-            for triangle in mesh.indices.as_chunks::<3>().0 {
+            for triangle in model.triangles(part, mesh).as_chunks::<3>().0 {
                 let Some(corners) = triangle_of(&mesh.positions, triangle) else { continue };
                 let size = size_of(&corners);
                 let normal = math::transform_dir(&part.transform, mesh.normals[triangle[0] as usize]);
@@ -221,4 +225,35 @@ pub fn encode_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     encoder.set_compression(png::Compression::High);
     encoder.write_header()?.write_image_data(rgba)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pictures_of_an_older_look_are_removed() {
+        let root = std::env::temp_dir().join(format!("openrage-thumbs-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let picture = |game, category| root.join(relative_path(game, category, "mule"));
+        let draw = |game, category| {
+            let file = picture(game, category);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"webp").unwrap();
+        };
+        for category in [Category::Vehicles, Category::Peds, Category::Props] {
+            draw("gta4", category);
+            draw("gta5", category);
+        }
+        drop_outdated(&root);
+        assert!(!picture("gta4", Category::Vehicles).exists());
+        assert!(!picture("gta4", Category::Peds).exists());
+        assert!(picture("gta4", Category::Props).exists());
+        assert!(picture("gta5", Category::Vehicles).exists());
+        // Those made since stay.
+        draw("gta4", Category::Vehicles);
+        drop_outdated(&root);
+        assert!(picture("gta4", Category::Vehicles).exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

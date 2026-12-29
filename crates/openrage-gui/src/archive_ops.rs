@@ -100,6 +100,10 @@ pub(crate) enum Prompt {
     NewFolder {
         dir: String,
     },
+    /// An empty archive in the open folder or archive `dir`.
+    NewArchive {
+        dir: String,
+    },
     /// A folder on disk: renaming the file or folder at `path`.
     DiskRename {
         path: PathBuf,
@@ -138,15 +142,15 @@ pub(crate) fn is_archive_folder(location: &Location) -> bool {
 }
 
 /// The virtual path of an item that can be changed inside an archive listing.
-fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
+pub(crate) fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
         Location::Archive(..) => {
             item.entry?;
         }
         // GTA IV archives: every listed entry (removed ones are shown greyed out).
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
-        // RDR2 archives: files and nested archives (folders are only paths).
-        Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // RDR2 archives: everything but the folder that stands for the files whose names are not known.
+        Location::Rpf8(..) if item.kind != ItemKind::Dir || !item.name.eq_ignore_ascii_case("hash") => {}
         // GTA VI archives: files, and folders that files of the mods folder are in.
         Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,
@@ -233,11 +237,20 @@ pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
+/// The path of a new folder as typed, which may have several levels (`a\b\c` or `a/b/c`).
+fn folder_path(text: &str) -> Option<String> {
+    let parts: Vec<&str> = text.trim_end_matches(['/', '\\']).split(['/', '\\']).map(str::trim).collect();
+    parts.iter().all(|p| valid_name(p)).then(|| parts.join("/"))
+}
+
 pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
-    if !valid_name(text) {
+    let new_folder = with_app(|a| matches!(a.prompt, Some(Prompt::NewFolder { .. } | Prompt::DiskFolder { .. })));
+    let name = if new_folder { folder_path(text) } else { valid_name(text).then(|| text.to_owned()) };
+    let Some(name) = name else {
         ui.set_status(format!("\"{text}\" is not a valid name.").into());
         return;
-    }
+    };
+    let text = name.as_str();
     ui.set_prompt_visible(false);
     match with_app(|a| a.prompt.take()) {
         Some(Prompt::Rename { vpath }) => {
@@ -251,9 +264,10 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 ui,
                 vec![(path, OpTarget::Op(Op::CreateDir))],
                 format!("Created folder {text}"),
-                Some(text.to_owned()),
+                text.split('/').next().map(str::to_owned),
             );
         }
+        Some(Prompt::NewArchive { dir }) => new_archive_ui::create_here(ui, &dir, text),
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
         Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}
@@ -265,12 +279,17 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
-    /// For GTA VI, exported XML, OBJ and pictures become the format of the file there.
+    /// Exported XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
     Read(PathBuf),
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
-fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(String, Op)> {
+fn resolve_op(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: String,
+    op: OpTarget,
+) -> anyhow::Result<(String, Op)> {
     let op = match op {
         OpTarget::Op(op) => op,
         OpTarget::Rename(to) => {
@@ -278,7 +297,7 @@ fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(S
             Op::Rename(to.inner)
         }
         OpTarget::Read(path) => {
-            let (vpath, data) = openrage_app::gta6::convert::read(game_dir, &vpath, &path)?;
+            let (vpath, data) = openrage_app::reimport::read_file(game_dir, keys, &vpath, &path)?;
             return Ok((vpath, Op::Set(data)));
         }
     };
@@ -349,7 +368,7 @@ fn apply_grouped(
 ) -> anyhow::Result<install::Applied> {
     let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
     for (vpath, op) in ops {
-        let (vpath, op) = resolve_op(game_dir, vpath, op)?;
+        let (vpath, op) = resolve_op(game_dir, keys.clone(), vpath, op)?;
         let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
         match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
             Some((_, list)) => list.push((t.inner, op)),
@@ -378,7 +397,7 @@ pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) 
 }
 
 /// The status line after a change: what was done, how long it took, and what to know about it.
-fn applied_message(description: &str, started: Instant, created: bool) -> String {
+pub(crate) fn applied_message(description: &str, started: Instant, created: bool) -> String {
     let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
     if created {
         msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
@@ -528,15 +547,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.
-            let mut target = current.clone();
-            loop {
-                navigate_now(&ui, &target, false);
-                let ok = with_app(|a| a.listing.as_ref().is_some_and(|l| l.vpath.eq_ignore_ascii_case(&target)));
-                match browser::parent(&target) {
-                    Some(p) if !ok => target = p,
-                    _ => break,
-                }
-            }
+            navigate_nearest(&ui, &current);
             refresh_undo(&ui);
             sound_window::reload();
             ui.set_status(msg.into());

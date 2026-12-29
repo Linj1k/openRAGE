@@ -121,8 +121,10 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Fahrzeugen lackiert sind. **Liveries** sind Aufkleber mit Bild, Farben, Platz und Feldern der Karosserie;
   `assets/gta6/vehicles/liveries.rs` liest sie aus den Vorlagen des Fahrzeugs, `gta6/vehicles/stickers.rs` schneidet
   sie auf die Karosserie zu. Autos und Motorräder erscheinen ohne, alles andere mit der ersten Livery; die übrigen
-  stehen im 3D-Fenster zur Wahl, jede mit ihren Farben. Es fehlen Tarnmuster aus dem Tuning. Die Ladefläche von Pickups und der
-  Aufbau von Lastwagen sind eigene Teile und fehlen noch.
+  stehen im 3D-Fenster zur Wahl, jede mit ihren Farben. Es fehlen Tarnmuster aus dem Tuning. **Anbauten:** Die
+  Ladefläche von Pickups, der Aufbau von Lastwagen, Außenbordmotoren und einige Motorradlenker sind eigene Modelle.
+  Die Vorlagen des Fahrzeugs nennen sie mit Knochen und Häufigkeit (`assets/gta6/vehicles/fitted.rs`); gezeigt wird das
+  häufigste Teil. Andere Steckplätze (Scheinwerfereinsätze, Dächer, Geschütze, Antennen) bleiben leer.
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
   und sein Hash passt. Sonst steht dort `hash_0E0E822D`.
@@ -134,15 +136,19 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
 - **Farben der Stücke:** Haut, Augen, Tiere und manche Schuhe haben ein Bild. Schmuck, Uhren und manche Tiere haben
   eine Maske, auf die drei Farben aus den Paletten in `settings.#mt` kommen. Die Rechenregel dafür steht nicht in den
   Dateien; sie ist an den Durchschnittsfarben geprüft, die einige Stücke zusätzlich haben. Den meisten Stoff färbt das
-  Spiel selbst: Er erscheint einfarbig in der Durchschnittsfarbe aus dem Kit, ohne eine solche in der neutralen
-  Ersatzfarbe (blaugrau). Muster und Aufdrucke fehlen.
+  Spiel selbst aus Materialien: Das Stück nennt einen Materialsatz (`E13EBAF8`) in `data/pedgarmentpresets_v2.#mt`, der
+  wie bei den Waffen acht Plätze färbt (`gta6/surfaces.rs`). Nennt das Kit auch eine Durchschnittsfarbe und liegt
+  die Farbe des ersten Platzes weit daneben, gilt der Durchschnitt; die Grenze ist gewählt, nicht aus dem Spiel. Was
+  keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. Muster und Aufdrucke fehlen.
 - **Keine Haare:** Haare, Brauen, Wimpern und Fell sind in den Modellen nur Platzhalter aus einem Dreieck. Sie
   werden weggelassen, Menschen sind darum kahl. Auch die Körpergröße je Outfit wird nicht angewendet.
 - **Waffen** setzt `gta6/guns.rs` zusammen. Jeder Steckplatz der üblichen Zusammenstellung nennt seine Bauteile mit
   einer Bedingung; erfüllt wird sie durch die erste Ausstattung des Gegenstands, also die Waffe ab Werk. Der erste
   Knochen eines Bauteils (`AAP_Barrel`) sitzt auf dem gleichnamigen (`WAP_Barrel`) eines anderen. Bei 52 der 74
-  Modelle gibt es Bauteile, 368 von 376 haben einen Platz. Ohne passenden Knochen bleiben weg: das Zielfernrohr
-  `w_at_optic_scope_03` dreier Gewehre, drei Visierteile, die Rakete des Hauners und der Lappen des Molotows.
+  Modelle gibt es Bauteile, 371 von 378 haben einen Platz. Ohne passenden Knochen bleiben weg: das Zielfernrohr
+  `w_at_optic_scope_03` dreier Gewehre, drei Visierteile und die Rakete des Hauners. Wo das Spiel ein Bauteil würfelt (Flasche und
+  Etikett des Molotows), steht das erste. Die Metadaten nennen die groben Modelle; gezeigt werden die feinsten daneben
+  (`w_me_knuckle_01_hi.#dr`).
   Patronen und der Zubringer im Magazin werden nicht gezeigt.
 - **Farbe der Waffen** (`gta6/surfaces.rs`): Die Bauteile haben kein Farbbild. Jede Ecke sagt, zu welchem von acht
   Materialplätzen sie gehört: das Grün ihrer Schattierung ist 2, 6 … 30, Platz = Grün / 4. Dasselbe sagt je Pixel das
@@ -270,6 +276,15 @@ wird nichts gerendert.
   (`blank`) oder fehlt ihr Bild, kommt die erste Livery aus den Mod-Teilen (`…_livery1`).
   Beides macht der gemeinsame Modell-Lader (`models::livery`), also auch der Viewer und
   die CLI; der Index entsteht mit dem der Mod-Teile (`vehicle_mods`).
+- GTA IV: Schilder, Aufkleber und Rost liegen als zweite Lackebene (`TextureSampler2` von
+  `gta_vehicle_paint3`, zweiter UV-Satz) auf dem Lack. Gibt es mehrere (`mule_sign_1` bis
+  `_4`), wählt das Spiel eines für das ganze Fahrzeug; gezeigt wird das erste, die übrigen
+  stehen in der Livery-Auswahl des Viewers.
+- GTA IV: Anbauteile (`extra_1` bis `extra_10`: Firmentafeln, Dächer, Spoiler) liegen alle in
+  der Karosserie, oft mehrere an derselben Stelle. Welche das Spiel zusammen zeigt, sagen die
+  `ext_`-Angaben in `vehicles.ide`; gezeigt wird eine erlaubte Auswahl (`models::extras`, bei
+  Lieferwagen eine Firmentafel). Im Viewer lassen sich alle unter „Parts“ (Gruppe „Extras“)
+  schalten; ein Export enthält immer alle.
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
 - Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den

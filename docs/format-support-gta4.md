@@ -15,13 +15,14 @@ again and read back, and the result compared with the original.
 Whatever the format, any file can be taken out, replaced, renamed, added and
 removed: in the window, or with `openrage put`, `rm`, `mv`. Changes go to the
 update folder, or to the game's files with the originals kept; both can be
-undone.
+undone. In the file list they can also be copied, cut and pasted, folders too
+(an `.img` has none).
 
 ## Archives
 
 | Format | Read | Edit | Create | Where | Measured |
 |---|---|---|---|---|---|
-| `.img` (IMG3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
+| `.img` (IMG3) | ✅ | ✅ | ✅ empty or from a folder; the game opens one that `common/data/images.txt` names | window, `put`, `rm`, `mv`, `defragment`, `archive` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
 | `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
 
 **Defragment.** Editing an archive appends and leaves the replaced data in the

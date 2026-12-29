@@ -44,7 +44,7 @@ fn invalid(msg: impl Into<String>) -> PsinError {
 mod access;
 mod schema;
 
-pub use access::Pairs;
+pub use access::{Items, Pairs};
 
 #[cfg(test)]
 use schema::header_count;

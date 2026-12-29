@@ -54,7 +54,7 @@ pub(crate) fn load_ytd(
     }
     match shown(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
-        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
+        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i, path),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
         Node::PlainFile(p) if openrage_app::textures::is_loose_resource(&p) => {
             openrage_app::textures::loose_dictionary(&p)
@@ -66,19 +66,33 @@ pub(crate) fn load_ytd(
     }
 }
 
-fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize) -> Result<rage_formats::ytd::TextureDictionary> {
+fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
     let entry = &rpf.entries().context("no entries")?[i];
-    Ok(rage_formats::ytd::parse_rdr2(&rpf.read_resource(entry)?)?)
+    rdr2_dictionary(&rpf.read_resource(entry)?, path)
+}
+
+/// A dictionary of Red Dead Redemption 2, or the textures of a model of its own.
+fn rdr2_dictionary(res: &rage_resource::Resource, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::gta5_model_ext(path).is_some() {
+        return openrage_app::textures::rdr2_textures(res, path)
+            .with_context(|| format!("{path} has no textures of its own"));
+    }
+    Ok(rage_formats::ytd::parse_rdr2(res)?)
 }
 
 fn rsc8_ytd(p: &Path, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
     let res = rage_rpf::rpf8::parse_resource_file(&std::fs::read(p)?)
         .with_context(|| format!("{path} is not a file inside an archive or an RSC8 resource"))?;
-    Ok(rage_formats::ytd::parse_rdr2(&res)?)
+    rdr2_dictionary(&res, path)
 }
 
 /// A `.ytd`, or the textures of a GTA V model of its own.
 fn gta5_ytd(rpf: &Rpf7, id: EntryId, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::is_particles(path) {
+        return rage_formats::ypt::parse(&rpf.read_resource(id)?)?
+            .textures
+            .with_context(|| format!("{path} has no textures"));
+    }
     if openrage_app::textures::gta5_model_ext(path).is_some() {
         return openrage_app::textures::gta5_model_textures(&rpf.read_resource(id)?, path)
             .with_context(|| format!("{path} has no textures of its own"));
@@ -260,9 +274,9 @@ pub(crate) fn cmd_edit_textures(
         result.replaced + result.added,
         result.added,
         result.removed,
-        match (openrage_app::textures::gta5_model_ext(path).is_some(), result.in_place) {
-            (true, true) => "written where the model had it",
-            (true, false) => "written into pages added to the model",
+        match (keeps_layout(path), result.in_place) {
+            (true, true) => "written where the file had it",
+            (true, false) => "written into pages added to the file",
             (false, true) => "pixel data replaced in place",
             (false, false) => "dictionary rebuilt",
         }
@@ -275,6 +289,11 @@ pub(crate) fn cmd_edit_textures(
         outln!("Written to {} ({:.1}s)", written.display(), started.elapsed().as_secs_f32());
     }
     Ok(())
+}
+
+/// Whether the textures of this file are changed without laying the file out anew.
+fn keeps_layout(path: &str) -> bool {
+    openrage_app::textures::gta5_model_ext(path).is_some() || openrage_app::textures::is_particles(path)
 }
 
 pub(crate) fn report(applied: &install::Applied, started: Instant) {
@@ -419,7 +438,7 @@ fn save_files(game_dir: &Path, done: &openrage_app::obj::replace::Replacement, v
 pub(crate) fn cmd_put(game_dir: &Path, file: &Path, target: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let name = file.file_name().context("file has no name")?.to_string_lossy();
     let target = if target.ends_with('/') { format!("{target}{name}") } else { target.to_owned() };
-    let (target, data) = openrage_app::gta6::convert::read(game_dir, &target, file)?;
+    let (target, data) = openrage_app::reimport::read_file(game_dir, keys.clone(), &target, file)?;
     cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)
 }
 
@@ -444,7 +463,6 @@ pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<Gta
 }
 
 pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
-    use openrage_app::journal::Kind;
     let entries = match rage_mods::mods_dir(game_dir) {
         Some(mods) => openrage_app::journal::Journal::new(&mods).entries()?,
         None if json() => Vec::new(),
@@ -458,7 +476,7 @@ pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
     }
     let mut out = Rows::start();
     for e in entries {
-        let in_game = matches!(e.kind, Kind::Edited { in_game: true, .. } | Kind::FileWritten { in_game: true, .. });
+        let in_game = e.kind.in_game();
         let place = if in_game { " (game folder)" } else { "" };
         out.row(
             || format!("#{:<4} {}{place}  {}", e.id, e.archive, e.description),
@@ -579,7 +597,8 @@ pub(crate) fn cmd_import_text(
 ) -> Result<()> {
     let kind = openrage_app::textfile::TextFile::of(path, true).context(
         "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
-         animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)",
+         animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv), \
+         GTA V path nodes (.ynd) and navigation meshes (.ynv)",
     )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
