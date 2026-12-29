@@ -100,8 +100,8 @@ pub(crate) enum Command {
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
         /// images), `xml` (metadata), `glb` (models as glTF with their textures), `obj` (models and collisions that
         /// can be read back), `wav` (audio containers as WAV files), `text` (text tables and GTA IV's files with a
-        /// text form), `swf` (Scaleform movies), `openformats` (GTA V models, texture dictionaries and audio as
-        /// OpenIV's text files), `all` (png, xml, glb, wav, text and swf). Other files are written as they are;
+        /// text form), `swf` (Scaleform movies), `openformats` (models and texture dictionaries of GTA IV and GTA V, and
+        /// GTA V's audio, as OpenIV's text files), `all` (png, xml, glb, wav, text and swf). Other files are written as they are;
         /// `openrage formats` lists what each type can become.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,
@@ -175,7 +175,7 @@ pub(crate) enum Command {
         /// archives below the path.
         #[arg(long, value_name = "FILES")]
         sample: Option<usize>,
-        /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
+        /// With --models: write every model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and texture dictionary as
         /// OpenIV openFormats text and read it back, checking that nothing changes; models are
         /// also imported back onto themselves (meshes written anew) and must hold the same
         /// detail levels, models and vertices as the original.
@@ -573,10 +573,10 @@ pub(crate) enum Command {
         #[arg(long, value_name = "PATH")]
         donor: Option<String>,
     },
-    /// Export a model, texture dictionary or GTA V audio container as OpenIV openFormats text
-    /// files: .ydr → .odr, .yft → .oft, .ydd → .odd, .ytd → .otd, .awc → .oac, with meshes
-    /// (.mesh), skeletons (.skel), textures (.otx + .dds) or sounds (.wav, .yclip) in a folder
-    /// named after the file.
+    /// Export a model or texture dictionary of GTA V or GTA IV, or a GTA V audio container, as OpenIV
+    /// openFormats text files: .ydr and .wdr → .odr, .yft and .wft → .oft, .ydd and .wdd → .odd,
+    /// .ytd and .wtd → .otd, .awc → .oac, with meshes (.mesh), skeletons (.skel), textures (.dds) or
+    /// sounds (.wav, .yclip) in a folder named after the file.
     ExportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
@@ -587,7 +587,7 @@ pub(crate) enum Command {
     /// Import openFormats files (.odr, .oft, .odd, .otd, .oac) onto the game file they belong to: its
     /// meshes, detail levels and embedded textures (dictionaries: textures) are replaced, its
     /// shaders, skeleton and physics stay. Of an audio container, sounds are replaced and added. GTA V Legacy and
-    /// Enhanced.
+    /// Enhanced, and GTA IV, where the numbers of the shaders are taken over too.
     ImportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,

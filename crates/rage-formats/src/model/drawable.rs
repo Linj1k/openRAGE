@@ -811,7 +811,7 @@ fn f32_at(d: &[u8], o: usize) -> f32 {
 }
 
 /// `N` consecutive floats from `at`.
-pub(crate) fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
+pub fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
     let mut out = [0.0; N];
     for (k, v) in out.iter_mut().enumerate() {
         *v = f32::from_bits(res.u32(at + k as u64 * 4)?);

@@ -146,7 +146,7 @@ fn export_to_offers_what_fits_the_item() {
 fn a_folder_offers_the_formats_of_its_game() {
     let l = listing("x.rpf", disk(), Vec::new());
     for (game, format, there) in [
-        ("GTA IV", Format::OpenFormats, false),
+        ("GTA IV", Format::OpenFormats, true),
         ("GTA IV", Format::Swf, false),
         ("GTA IV", Format::Text, true),
         ("RDR2", Format::OpenFormats, false),
