@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–6 gebaut für GTA V, GTA IV mit seinen Episoden und GTA VI (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
+Status: Schritte 1–6 gebaut für GTA V, GTA IV mit seinen Episoden, GTA VI und RDR2 (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
 
 ## 1. Layout
 
@@ -49,10 +49,10 @@ Status: Schritte 1–6 gebaut für GTA V, GTA IV mit seinen Episoden und GTA VI 
 
 | Kategorie | GTA V (Legacy/Enhanced) | RDR2 | GTA IV | GTA VI |
 |---|---|---|---|---|
-| Fahrzeuge | `vehicles.meta` (Modell, Anzeigename, Klasse, Hersteller), `handling.meta`, `carcols.meta`/`carvariations.meta` (Liveries, Mods); Modelle `*.yft` in `vehicles.rpf` + DLC-Packs | `vehicles.meta`/`handling.meta` (PSO/RBF) | `vehicles.ide`, `handling.dat` (Text) | `vehicle_metadata.rpf` (je Fahrzeug eine `.#mt`), `vehiclehandling.#mt`, Anzeigenamen aus `GLOBAL.#ldbmt`; Modelle `*.#ft` unter `levels/americas/vehicles/` |
-| Waffen | `weapons*.meta`, `weaponcomponents.meta`, `weaponarchetypes.meta` | `weapons.meta` | `weaponinfo.xml` | `weapon_metadata.rpf` (Waffen, Elemente, Zusammenbau); Modelle in `weapons.rpf`, einige unter den Props |
-| Peds | `peds.meta`, Komponenten aus `*.ymt` | `peds.meta` | `peds.ide` | `metapeds.#mt`; Namen und Kleidung aus `character_kits_streamed.rpf`, Outfits aus `kitped_definitions.#mt`; Skelette in `metaped_fragments.rpf`, Körperteile in `metapeds_*.rpf` |
-| Props | Archetypen aus `*.ytyp` | `*.ytyp` | `*.ide` | Archetypen aus den `.#typ` unter `levels/americas/props/` |
+| Fahrzeuge | `vehicles.meta` (Modell, Anzeigename, Klasse, Hersteller), `handling.meta`, `carcols.meta`/`carvariations.meta` (Liveries, Mods); Modelle `*.yft` in `vehicles.rpf` + DLC-Packs | `vehicles.meta`/`handling.meta` (XML wie in GTA V); Modelle in `vehicles.rpf` | `vehicles.ide`, `handling.dat` (Text) | `vehicle_metadata.rpf` (je Fahrzeug eine `.#mt`), `vehiclehandling.#mt`, Anzeigenamen aus `GLOBAL.#ldbmt`; Modelle `*.#ft` unter `levels/americas/vehicles/` |
+| Waffen | `weapons*.meta`, `weaponcomponents.meta`, `weaponarchetypes.meta` | `weapons.ymt`, Modelle und Bauteile über den Gegenstandskatalog `catalog_sp.ymt`/`catalog_mp.ymt` | `weaponinfo.xml` | `weapon_metadata.rpf` (Waffen, Elemente, Zusammenbau); Modelle in `weapons.rpf`, einige unter den Props |
+| Peds | `peds.meta`, Komponenten aus `*.ymt` | `metapeds.ymt`, Outfits aus `metapeds*.rpf` | `peds.ide` | `metapeds.#mt`; Namen und Kleidung aus `character_kits_streamed.rpf`, Outfits aus `kitped_definitions.#mt`; Skelette in `metaped_fragments.rpf`, Körperteile in `metapeds_*.rpf` |
+| Props | Archetypen aus `*.ytyp` | `*.ytyp` unter `levels/rdr3/props/` | `*.ide` | Archetypen aus den `.#typ` unter `levels/americas/props/` |
 
 DLC-Packs überschreiben Basisdaten: Reihenfolge wie im Spiel (`dlclist.xml`,
 `update.rpf` zuletzt). Der Index (`rage-index`) liefert die Fundstellen, damit nicht
@@ -137,8 +137,11 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   sie auf die Karosserie zu. Autos und Motorräder erscheinen ohne, alles andere mit der ersten Livery; die übrigen
   stehen im 3D-Fenster zur Wahl, jede mit ihren Farben. Es fehlen Tarnmuster aus dem Tuning. **Anbauten:** Die
   Ladefläche von Pickups, der Aufbau von Lastwagen, Außenbordmotoren und einige Motorradlenker sind eigene Modelle.
-  Die Vorlagen des Fahrzeugs nennen sie mit Knochen und Häufigkeit (`assets/gta6/vehicles/fitted.rs`); gezeigt wird das
-  häufigste Teil. Andere Steckplätze (Scheinwerfereinsätze, Dächer, Geschütze, Antennen) bleiben leer.
+  Scheinwerfereinsätze, Dächer, Geschütze und Antennen auch. Die Vorlagen des Fahrzeugs nennen sie mit Knochen und
+  Häufigkeit (`assets/gta6/vehicles/fitted.rs`); gezeigt wird das häufigste Teil eines Steckplatzes, wenn das Spiel dort
+  öfter etwas anbringt als nichts. Nicht gezeigt werden Rost- und Schmutzschichten (`*_overlay`). **Leuchten:** Das Glas
+  hat eine Palette, die sagt, wie viel Licht es schluckt, die Ecke nennt die Spalte (`gta6/glass.rs`): klar vor dem
+  Scheinwerfer, rot und orange hinten. Lampen leuchten nicht.
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
   und sein Hash passt. Sonst steht dort `hash_0E0E822D`.
@@ -153,7 +156,14 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Spiel selbst aus Materialien: Das Stück nennt einen Materialsatz (`E13EBAF8`) in `data/pedgarmentpresets_v2.#mt`, der
   wie bei den Waffen acht Plätze färbt (`gta6/surfaces.rs`). Nennt das Kit auch eine Durchschnittsfarbe und liegt
   die Farbe des ersten Platzes weit daneben, gilt der Durchschnitt; die Grenze ist gewählt, nicht aus dem Spiel. Was
-  keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. Muster und Aufdrucke fehlen.
+  keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. **Muster** (Tarnung, Blumen, Streifen)
+  nennt der Satz oder sein Material als Bild, das sich über den Platz wiederholt (`gta6/patterns.rs`); Aufdrucke und
+  Abnutzung fehlen. Wie matt ein Stoff ist, steht nicht in seinem Bild; alle sind gleich matt, auch Leder. Der Wert
+  ist gewählt.
+- **Verdeckte Haut:** Körper und Kleidung sind in Segmente geteilt (Rot der dritten Eckfarbe). Ein Stück sagt je Art von
+  Modell, welche Segmente es verdeckt; die lässt der Lader weg, wie das Spiel. Oberteile haben selbst keine Segmente:
+  Ein Hemd unter einer Jacke kann durchstechen. Bei drei Peds ist das erste Outfit nur eine unsichtbare Fläche,
+  dann gilt das nächste; hat ein Ped nur diese Fläche, gibt es kein Bild, sondern eine Meldung.
 - **Keine Haare:** Haare, Brauen, Wimpern und Fell sind in den Modellen nur Platzhalter aus einem Dreieck. Sie
   werden weggelassen, Menschen sind darum kahl. Auch die Körpergröße je Outfit wird nicht angewendet.
 - **Waffen** setzt `gta6/guns.rs` zusammen. Jeder Steckplatz der üblichen Zusammenstellung nennt seine Bauteile mit
@@ -198,6 +208,31 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Modellarchive: Der Archivleser sucht darin die Namen noch unbenannter Dateien. Ohne die Namensliste
   aus dem Suchindex dauern auch die anderen Bereiche deutlich länger.
 - **Prüfen am echten Spiel:** Test `gta6_game_gives_assets_whose_models_load` (`--ignored`, `OPENRAGE_GAME_DIR`).
+
+### Kategorien in RDR2
+
+Alles kommt aus den Archiven, gelesen in der Reihenfolge des Spiels (Grundspiel, Updates, Patchpakete; das Letzte
+gilt). Die Metadaten haben die Form von GTA V, darum benutzen Fahrzeuge, Peds und Props dessen Leser.
+
+| Bereich | Einträge | Klasse (Filterchips) | Detailtabellen | Modell |
+|---|---|---|---|---|
+| Fahrzeuge | `…/levels/rdr3/vehicles.meta` ohne den Platzhalter `steamerDummy` | `vehicleClass`, bei Booten und Zügen der `type` | vehicles.meta, handling.meta | `.yft` in `vehicles.rpf` |
+| Waffen | Gegenstände der Gruppe `weapon` aus `catalog_sp.ymt` und `catalog_mp.ymt`, nur mit Modell | `Group` aus `weapons.ymt`, sonst aus dem Modellnamen | Definition, Bauteile je Anbaupunkt | `.ydr`/`.yft` in `weapons.rpf`, einige unter den Props und in den DLC-Paketen |
+| Peds | 1982 in `metapeds.ymt`, Menschen und Tiere | Namenspräfix wie in GTA V, dazu `horse` | Definition | die Outfit-Datei (`.ymt`), die der Lader zum ersten Outfit zusammensetzt; das Skelett steht in der Zeile `body` |
+| Props | Modelle unter `levels/rdr3/props/` ohne Hilfsmodelle (Materialproben, Maßklötze, Kollisionsformen) | Ordner | Archetyp (Größe, Detailabstand) | `.ydr`/`.yft` |
+
+- **Namen:** Anzeigetexte stehen in `american_rel.rpf/global.yldb`. Fahrzeuge haben keinen. Von den Peds haben ihn
+  vor allem die Pferde (die Rasse). Die Namen der Waffen nennt das Spiel meist nur als Hash; sie kommen aus Listen, in
+  denen es sie ausschreibt (`loadouts.meta` …), sonst steht dort `hash_DC566A38`.
+- **Waffen** setzt `rdr2/guns.rs` zusammen: `weapons.ymt` nennt je Anbaupunkt die Bauteile und welche ab Werk daran
+  sind, der Gegenstandskatalog deren Modell. Mehrere Waffen teilen ein Modell und haben andere Bauteile; der
+  Asset-Explorer zeigt die der gewählten Waffe, der Datei-Explorer die der Waffe mit den meisten. Waffen, die nur das
+  Onlinespiel hat, stehen nicht in `weapons.ymt`: Bei ihnen zählt der Name der Modelle (`…_grip1`).
+- **Verzeichnisse vor Bildern:** Welche Textur wo liegt und welche Teile ein Ped hat, steht in zwei Verzeichnissen,
+  die OpenRAGE einmal aus dem Spiel liest. `Source::prepare` stellt sie fertig, bevor das erste Bild entsteht. Die
+  Datei `thumbs/rdr2/look` hält fest, mit welchen die Bilder gemacht sind; mit anderen entstehen sie neu.
+- **Archive und Texturen bleiben offen:** höchstens 256 Archive (`rdr2/files.rs`) und 64 MB Wörterbücher mit
+  Texturen bis 1024 Pixel (`models/kept.rs`). Im 3D-Fenster haben die Texturen ihre volle Größe.
 
 ### Spiele mit und ohne Katalog
 
@@ -300,5 +335,5 @@ wird nichts gerendert.
 3. Fahrzeuge für GTA V: `vehicles.meta` + `handling.meta` lesen, Detailansicht.
 4. Vorschaubilder (`openrage-gui --thumbs`, Bilderpaket je Spiel) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
-6. Weitere Kategorien (Waffen, Peds, Props) – GTA V, GTA IV und GTA VI erledigt; weitere Spiele offen.
+6. Weitere Kategorien (Waffen, Peds, Props) – GTA V, GTA IV, GTA VI und RDR2 erledigt.
 7. Später: Fahrzeug-Mods, Ped-Komponenten; Mod Store.
