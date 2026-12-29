@@ -209,8 +209,11 @@ mod tests {
 
     #[test]
     fn other_files_are_written_as_they_are() {
-        let content = content(Path::new("/nowhere"), None, "a.rpf/b.ydr", "c.ydr", vec![1, 2]);
-        assert_eq!(content.unwrap(), [1, 2]);
+        // One with an XML form, and one without any.
+        for (vpath, name) in [("a.rpf/b.ydr", "c.ydr"), ("a.rpf/b.mrf", "b.mrf"), ("a.rpf/b.ypm", "b.ypm")] {
+            let content = content(Path::new("/nowhere"), None, vpath, name, vec![1, 2]);
+            assert_eq!(content.unwrap(), [1, 2], "{vpath}");
+        }
     }
 
     #[test]

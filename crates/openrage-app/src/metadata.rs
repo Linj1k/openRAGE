@@ -174,7 +174,9 @@ fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result
     if entry.is_resource {
         return from_meta_resource(&rpf.read_resource(entry)?, name);
     }
-    from_bytes_rdr2(&rpf.read(entry)?)
+    let data = rpf.read(entry)?;
+    let own = entry.display_name(rpf.header().platform);
+    from_bytes_for(&data, true, Some(&rage_formats::content::named(name.unwrap_or(&own), &data)))
 }
 
 /// Converts a metadata file in a GTA VI archive (resource or PSO) to XML.
