@@ -109,6 +109,7 @@ cargo build --release      # target/release/openrage-gui and target/release/open
 - [Modding](https://openrage.dev/modding/): edit mode, editing archives, textures and sounds, undo, `.oiv` packages, DLC packs, the `mods` folder
 - [GTA V](https://openrage.dev/gta-v/), [GTA VI](https://openrage.dev/gta-vi/), [GTA IV](https://openrage.dev/gta-iv/) and [Red Dead Redemption 2](https://openrage.dev/rdr2/): setup and what works per game
 - [Command line](https://openrage.dev/cli/): every `openrage` command
+- [GTA V vehicle MCP server](docs/gta-v-vehicle-mcp.md) for read-only inspection of local vehicle mods
 - [Writing plugins](https://openrage.dev/plugins/): sandboxed WebAssembly plugins, SDK and API
 - [Development](https://openrage.dev/development/): building from source, build environment, releases, project layout
 

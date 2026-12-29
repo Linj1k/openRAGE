@@ -1,0 +1,101 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use rmcp::{
+    ServerHandler, ServiceExt,
+    handler::server::wrapper::Parameters,
+    model::{CallToolResult, ContentBlock},
+    schemars, tool, tool_handler, tool_router, transport,
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+mod assets;
+mod files;
+
+#[derive(Parser)]
+#[command(about = "Read-only MCP server for local GTA V vehicle mods")]
+struct Options {
+    /// Directory containing the mods that the MCP client may inspect.
+    #[arg(long)]
+    root: PathBuf,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ListRequest {
+    /// Relative directory or RPF location. Use "dlc.rpf!/path/vehicles.rpf" for a nested RPF.
+    path: String,
+    /// Number of matching entries to skip.
+    #[serde(default)]
+    offset: usize,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct InspectRequest {
+    /// Relative asset path, for example "stream/car.yft" or "dlc.rpf!/x64/vehicles.rpf!/car.yft".
+    path: String,
+    /// Requested model detail level (0-3, 0 is most detailed). Omit for 0.
+    #[serde(default)]
+    lod: u8,
+}
+
+struct VehicleServer {
+    root: Arc<Path>,
+    work_slot: Arc<tokio::sync::Semaphore>,
+}
+
+#[tool_router]
+impl VehicleServer {
+    #[tool(
+        description = "List GTA V vehicle assets, metadata, directories and nested archives. Browse one directory at a time and use next_offset to continue.",
+        annotations(title = "List vehicle mod files", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_vehicle_files(&self, Parameters(request): Parameters<ListRequest>) -> CallToolResult {
+        self.run(move |root| files::list(&root, &request.path, request.offset)).await
+    }
+
+    #[tool(
+        description = "Inspect GTA V YFT vehicle fragments, YDR drawables, YTD textures or XML META files. Returns model statistics, materials, texture references and skeleton details when available.",
+        annotations(title = "Inspect vehicle asset", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn inspect_vehicle_asset(&self, Parameters(request): Parameters<InspectRequest>) -> CallToolResult {
+        self.run(move |root| assets::inspect(&root, &request.path, request.lod)).await
+    }
+
+    async fn run(&self, work: impl FnOnce(Arc<Path>) -> Result<Value> + Send + 'static) -> CallToolResult {
+        let Ok(permit) = self.work_slot.clone().acquire_owned().await else {
+            return CallToolResult::error(vec![ContentBlock::text("The inspection worker is unavailable.")]);
+        };
+        let root = self.root.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work(root)
+        })
+        .await;
+        match result {
+            Ok(Ok(value)) => CallToolResult::structured(value),
+            Ok(Err(err)) => CallToolResult::error(vec![ContentBlock::text(format!("{err:#}"))]),
+            Err(_) => CallToolResult::error(vec![ContentBlock::text("The asset parser stopped unexpectedly.")]),
+        }
+    }
+}
+
+#[tool_handler(
+    name = "openrage-mcp",
+    instructions = "Inspect local GTA V vehicle mods in read-only mode. Start with list_vehicle_files. An add-on typically contains a DLC archive or vehicles.meta; a loose YFT/YTD pair alone does not establish whether the mod is replace or add-on."
+)]
+impl ServerHandler for VehicleServer {}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    let root = Options::parse().root.canonicalize().context("Cannot open the configured mod directory")?;
+    anyhow::ensure!(root.is_dir(), "--root must be a directory");
+    VehicleServer { root: root.into(), work_slot: Arc::new(tokio::sync::Semaphore::new(1)) }
+        .serve(transport::stdio())
+        .await?
+        .waiting()
+        .await?;
+    Ok(())
+}
