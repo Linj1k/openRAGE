@@ -15,3 +15,12 @@ fn a_folder_that_is_not_there_has_no_assets() {
         assert!(catalogue(category, &dir).is_empty());
     }
 }
+
+#[test]
+fn a_picture_stays_the_weapon_s_when_its_name_gets_known() {
+    let picture =
+        |name: &str, category| Rdr2.picture_name(&Asset { name: name.to_owned(), category, ..Asset::default() });
+    let hash = format!("hash_{:08X}", rage_core::hash::joaat("weapon_zz"));
+    assert_eq!(picture("WEAPON_ZZ", Category::Weapons), picture(&hash, Category::Weapons));
+    assert_eq!(picture("p_zz01x", Category::Props), "p_zz01x");
+}

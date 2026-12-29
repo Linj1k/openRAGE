@@ -69,6 +69,14 @@ impl Source for Rdr2 {
     fn dlc<'a>(&self, path: &'a str) -> Option<&'a str> {
         dlc_pack(path)
     }
+
+    /// Weapons and peds are named by hash until some file of the game tells the name: the picture is the same.
+    fn picture_name(&self, asset: &Asset) -> String {
+        match asset.category {
+            Category::Weapons | Category::Peds => format!("{:08x}", asset.hash()),
+            Category::Vehicles | Category::Props => asset.name.clone(),
+        }
+    }
 }
 
 /// The `category` assets of the game in `game_dir`. What cannot be read is left out.
