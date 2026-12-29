@@ -5,6 +5,7 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rage_formats::{
     drawable::VERSION_YFT_ENHANCED,
     texture::{Dimension, Format, Texture},
@@ -161,7 +162,7 @@ fn lists_and_inspects_replace_and_addon_assets_over_stdio() {
 
     let mut client = Client::start(mods.path());
     let tools = client.request("tools/list", json!({}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 3);
 
     let result = client.call("list_vehicle_files", json!({"path": "."}));
     assert_eq!(result["structuredContent"]["entries"][0]["kind"], "archive");
@@ -185,4 +186,46 @@ fn lists_and_inspects_replace_and_addon_assets_over_stdio() {
     assert_eq!(traversal["isError"], true);
     let invalid_lod = client.call("inspect_vehicle_asset", json!({"path": "replace/test.yft", "lod": 4}));
     assert_eq!(invalid_lod["isError"], true);
+}
+
+#[test]
+fn renders_a_framed_png_with_camera_and_texture_settings() {
+    let mods = tempfile::tempdir().unwrap();
+    fs::write(mods.path().join("test_hi.yft"), fragment()).unwrap();
+    fs::write(mods.path().join("TEST.YTD"), dictionary()).unwrap();
+    let mut client = Client::start(mods.path());
+    let photo = client.call(
+        "take_vehicle_photo",
+        json!({
+            "path": "test_hi.yft", "view": "top", "width": 320, "height": 400, "background": "transparent",
+        }),
+    );
+    assert_ne!(photo["isError"], true, "{photo}");
+    assert_eq!(photo["structuredContent"]["lod_selected"], 1);
+    assert_eq!(photo["structuredContent"]["texture_paths"], json!(["TEST.YTD"]));
+    let (x, y, w, h) = image_bounds(&photo);
+    assert!(w > 50 && h > 50 && x > 0 && y > 0 && x + w < 320 && y + h < 400);
+    let shifted = client.call(
+        "take_vehicle_photo",
+        json!({
+            "path": "test_hi.yft", "view": "top", "width": 320, "height": 400, "background": "transparent",
+            "shift_x": 0.1, "shift_y": 0.1,
+        }),
+    );
+    let (right, up, _, _) = image_bounds(&shifted);
+    assert!(right > x + 20 && up + 30 < y);
+
+    let oversize = client.call("take_vehicle_photo", json!({"path": "test_hi.yft", "width": 2000}));
+    assert_eq!(oversize["isError"], true);
+}
+
+fn image_bounds(photo: &Value) -> (u32, u32, u32, u32) {
+    let image = photo["content"].as_array().unwrap().iter().find(|block| block["type"] == "image").unwrap();
+    assert_eq!(image["mimeType"], "image/png");
+    let bytes = STANDARD.decode(image["data"].as_str().unwrap()).unwrap();
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+    let mut rgba = vec![0; decoder.output_buffer_size().unwrap()];
+    let info = decoder.next_frame(&mut rgba).unwrap();
+    assert_eq!((info.width, info.height), (320, 400));
+    openrage_app::assets::thumbs::opaque_bounds(&rgba, info.width, info.height).unwrap()
 }

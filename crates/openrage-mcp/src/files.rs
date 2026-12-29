@@ -172,3 +172,36 @@ pub fn read(root: &Path, path: &str, limit: u64) -> Result<Vec<u8>> {
     ensure!(bytes.len() as u64 <= limit, "Asset exceeds the input size limit");
     Ok(bytes)
 }
+
+/// Finds neighboring files in the same directory, including inside the same RPF.
+pub fn siblings(root: &Path, path: &str, candidates: &[String]) -> Result<Vec<String>> {
+    let names = match Location::resolve(root, path)? {
+        Location::Disk(asset) => {
+            let parent = asset.parent().context("Asset has no parent directory")?;
+            fs::read_dir(parent)?
+                .filter_map(|entry| {
+                    let entry = entry.ok()?;
+                    entry.file_type().ok()?.is_file().then(|| entry.file_name().into_string().ok()).flatten()
+                })
+                .collect::<Vec<_>>()
+        }
+        Location::Archive { archive, entry } => {
+            let parent = archive.entry(entry).parent.context("Asset has no parent directory")?;
+            archive
+                .children(parent)
+                .filter_map(|id| {
+                    let entry = archive.entry(id);
+                    (!entry.is_dir()).then(|| entry.name.clone())
+                })
+                .collect()
+        }
+    };
+    let prefix = path.rfind('/').map_or("", |index| &path[..=index]);
+    Ok(candidates
+        .iter()
+        .filter_map(|candidate| {
+            let found = names.iter().find(|name| valid_name(name) && name.eq_ignore_ascii_case(candidate))?;
+            Some(format!("{prefix}{found}"))
+        })
+        .collect())
+}

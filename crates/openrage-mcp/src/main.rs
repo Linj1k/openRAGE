@@ -10,10 +10,10 @@ use rmcp::{
     schemars, tool, tool_handler, tool_router, transport,
 };
 use serde::Deserialize;
-use serde_json::Value;
 
 mod assets;
 mod files;
+mod photo;
 
 #[derive(Parser)]
 #[command(about = "Read-only MCP server for local GTA V vehicle mods")]
@@ -53,7 +53,7 @@ impl VehicleServer {
         annotations(title = "List vehicle mod files", read_only_hint = true, open_world_hint = false)
     )]
     async fn list_vehicle_files(&self, Parameters(request): Parameters<ListRequest>) -> CallToolResult {
-        self.run(move |root| files::list(&root, &request.path, request.offset)).await
+        self.run(move |root| files::list(&root, &request.path, request.offset).map(CallToolResult::structured)).await
     }
 
     #[tool(
@@ -61,10 +61,18 @@ impl VehicleServer {
         annotations(title = "Inspect vehicle asset", read_only_hint = true, open_world_hint = false)
     )]
     async fn inspect_vehicle_asset(&self, Parameters(request): Parameters<InspectRequest>) -> CallToolResult {
-        self.run(move |root| assets::inspect(&root, &request.path, request.lod)).await
+        self.run(move |root| assets::inspect(&root, &request.path, request.lod).map(CallToolResult::structured)).await
     }
 
-    async fn run(&self, work: impl FnOnce(Arc<Path>) -> Result<Value> + Send + 'static) -> CallToolResult {
+    #[tool(
+        description = "Render a PNG photo of a GTA V YFT or YDR from a camera preset or a custom angle. Auto-frame the entire vehicle by default, then adjust zoom and composition for detail shots.",
+        annotations(title = "Take vehicle photo", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn take_vehicle_photo(&self, Parameters(request): Parameters<photo::Request>) -> CallToolResult {
+        self.run(move |root| photo::take(&root, request)).await
+    }
+
+    async fn run(&self, work: impl FnOnce(Arc<Path>) -> Result<CallToolResult> + Send + 'static) -> CallToolResult {
         let Ok(permit) = self.work_slot.clone().acquire_owned().await else {
             return CallToolResult::error(vec![ContentBlock::text("The inspection worker is unavailable.")]);
         };
@@ -75,16 +83,16 @@ impl VehicleServer {
         })
         .await;
         match result {
-            Ok(Ok(value)) => CallToolResult::structured(value),
+            Ok(Ok(result)) => result,
             Ok(Err(err)) => CallToolResult::error(vec![ContentBlock::text(format!("{err:#}"))]),
-            Err(_) => CallToolResult::error(vec![ContentBlock::text("The asset parser stopped unexpectedly.")]),
+            Err(_) => CallToolResult::error(vec![ContentBlock::text("The asset worker stopped unexpectedly.")]),
         }
     }
 }
 
 #[tool_handler(
     name = "openrage-mcp",
-    instructions = "Inspect local GTA V vehicle mods in read-only mode. Start with list_vehicle_files. An add-on typically contains a DLC archive or vehicles.meta; a loose YFT/YTD pair alone does not establish whether the mod is replace or add-on."
+    instructions = "Inspect local GTA V vehicle mods in read-only mode. Start with list_vehicle_files. Use take_vehicle_photo to show the model or inspect it visually. An add-on typically contains a DLC archive or vehicles.meta; a loose YFT/YTD pair alone does not establish whether the mod is replace or add-on."
 )]
 impl ServerHandler for VehicleServer {}
 

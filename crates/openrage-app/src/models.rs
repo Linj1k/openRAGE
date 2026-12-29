@@ -163,6 +163,16 @@ impl LoadedModel {
         model
     }
 
+    /// Assembles a standalone GTA V fragment in its rest pose, including its wheels.
+    pub fn from_gta5_fragment(fragment: drawable::Fragment, name: &str) -> Self {
+        let skeleton = fragment.drawable.skeleton.clone();
+        let (mut drawables, parts) = fragment_parts(fragment, name);
+        if let Some(skeleton) = &skeleton {
+            fit_to_skeleton(&mut drawables, skeleton);
+        }
+        assembled_model((drawables, parts), Vec::new(), skeleton)
+    }
+
     /// One drawable of a drawable dictionary (`.ydd`), by the hash of its
     /// name, as a model of its own with the dictionary's textures.
     pub fn member(&self, hash: u32) -> Option<LoadedModel> {

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::files;
 
-const MAX_ASSET: u64 = 128 * 1024 * 1024;
+pub const MAX_ASSET: u64 = 128 * 1024 * 1024;
 const MAX_METADATA: u64 = 8 * 1024 * 1024;
 const MAX_PAGES: u64 = 256 * 1024 * 1024;
 const DETAIL_LIMIT: usize = 64;
@@ -63,7 +63,7 @@ pub fn inspect(root: &Path, path: &str, lod: u8) -> Result<Value> {
     Ok(report)
 }
 
-fn resource(bytes: &[u8]) -> Result<Resource> {
+pub fn resource(bytes: &[u8]) -> Result<Resource> {
     ensure!(bytes.len() >= 16 && bytes.starts_with(b"RSC7"), "Expected a GTA V RSC7 resource");
     let word = |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
     let (version, system, graphics) = (word(4), word(8), word(12));
