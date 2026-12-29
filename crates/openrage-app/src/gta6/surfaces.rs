@@ -1,6 +1,6 @@
-//! GTA VI: the colours of weapons.
+//! GTA VI: the colours of weapons and of clothes.
 //!
-//! The shader of a weapon's part has no picture of its colours. Each vertex
+//! The shader of a weapon's part or of most clothes has no picture of its colours. Each vertex
 //! says which of eight material slots it belongs to: the green of its
 //! shading is 2, 6, 10 … 30, a step of 4 for each slot. One of the shader's
 //! pictures says the same for each pixel, in its red; most parts (724 of
@@ -15,19 +15,27 @@
 //! and is stored ABGR, like the palettes of the kits; the flare gun is
 //! orange only that way round. The surface colour is the one named
 //! `F574261B`, of layer 0.
+//!
+//! `pedgarmentpresets_v2.#mt` has the same for clothes; a kit's item names its
+//! set (see [`super::kits`]). It is too large to be read as XML. The sets' colours
+//! are those the items' tags say in words, and close to the average colours some
+//! items have. The patterns and prints that lie over them are not read.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use rage_core::bytes::LeRead;
 use rage_formats::drawable::{Drawable, Mesh};
+use rage_formats::psin::{self, Psin};
 use rage_formats::texture::Texture;
 use roxmltree::{Document, Node as Xml};
 
 use crate::assets::gta6::weapons::item_hash;
-use crate::assets::gta6::{child, child_hash, list};
+use crate::assets::gta6::{child, child_hash, list, name_hash};
 
 const PRESETS: &str = "data.rpf/data/weapon_surface_presets.#mt";
+const GARMENTS: &str = "data.rpf/data/pedgarmentpresets_v2.#mt";
 const SETS: &str = "hash_FD540657";
 const MATERIALS: &str = "hash_42FA4D39";
 const SET_SLOTS: &str = "hash_4A1EBC36";
@@ -73,9 +81,32 @@ fn colours(node: Xml) -> Vec<Colour> {
     list(node, COLOURS).into_iter().filter_map(colour).collect()
 }
 
+/// The colours of a set or a material (the struct `kind`) of a file read directly.
+fn stored_colours(file: &Psin, kind: u32, value: &[u8]) -> Option<Vec<Colour>> {
+    let all = file.items_of(kind, name_hash(COLOURS), value)?;
+    let Some(item) = all.item_type else { return Some(Vec::new()) };
+    let at = |name| file.member_offset(item, name_hash(name));
+    let (name, abgr, layer, slot) = (at(COLOUR_NAME)?, at(COLOUR_VALUE)?, at(COLOUR_LAYER)?, at(COLOUR_SLOT)?);
+    let colour = |item: &&[u8]| {
+        let [r, g, b, _] = item.u32_at(abgr)?.to_le_bytes();
+        Some(Colour { name: item.u32_at(name)?, rgb: [r, g, b], layer: *item.get(layer)?, slot: *item.get(slot)? })
+    };
+    Some(all.items.iter().filter_map(colour).collect())
+}
+
 /// The surface colour among `colours` for `slot`.
 fn surface(colours: &[Colour], slot: u8) -> Option<[u8; 3]> {
     colours.iter().find(|c| c.name == SURFACE && c.slot == slot && c.layer == 0).map(|c| c.rgb)
+}
+
+/// The colours of a set's slots: its own, else those of the materials it names.
+fn slots(own: &[Colour], names: impl Iterator<Item = Option<u32>>, materials: &HashMap<u32, Vec<Colour>>) -> Slots {
+    let mut slots: Slots = [None; 8];
+    for (i, name) in names.take(8).enumerate() {
+        let material = || surface(materials.get(&name?)?, ANY);
+        slots[i] = surface(own, i as u8).or_else(material);
+    }
+    slots
 }
 
 /// The colours of the slots of each set of materials, by its name.
@@ -91,17 +122,31 @@ impl Surfaces {
         };
         let materials: HashMap<u32, Vec<Colour>> =
             entries(MATERIALS).map(|(key, value)| (key, colours(value))).collect();
-        let set = |value: Xml| {
-            let own = colours(value);
-            let mut slots: Slots = [None; 8];
-            for (i, material) in list(value, SET_SLOTS).into_iter().map(item_hash).take(8).enumerate() {
-                let i8 = i as u8;
-                let material = || surface(materials.get(&material?)?, ANY);
-                slots[i] = surface(&own, i8).or_else(material);
-            }
-            slots
-        };
+        let set = |value| slots(&colours(value), list(value, SET_SLOTS).into_iter().map(item_hash), &materials);
         Surfaces(entries(SETS).map(|(key, value)| (key, set(value))).collect())
+    }
+
+    /// The sets of a file read directly.
+    fn of_file(file: &Psin) -> Option<Surfaces> {
+        let materials = file.root_map(name_hash(MATERIALS))?;
+        let kind = materials.value_type?;
+        let materials: HashMap<u32, Vec<Colour>> = (materials.pairs.into_iter())
+            .filter_map(|(key, value)| Some((key as u32, stored_colours(file, kind, value)?)))
+            .collect();
+        let sets = file.root_map(name_hash(SETS))?;
+        let kind = sets.value_type?;
+        let set = |value: &[u8]| {
+            let names = file.items_of(kind, name_hash(SET_SLOTS), value)?.items;
+            Some(slots(&stored_colours(file, kind, value)?, names.iter().map(|name| name.u32_at(0)), &materials))
+        };
+        Some(Surfaces(sets.pairs.into_iter().filter_map(|(key, value)| Some((key as u32, set(value)?))).collect()))
+    }
+
+    fn read_garments(game: &Path) -> Option<Surfaces> {
+        let (rage_rpf::vfs::Node::Rpf9File(rpf, i), _) = rage_mods::resolve(game, GARMENTS, None).ok()? else {
+            return None;
+        };
+        Surfaces::of_file(&psin::parse(&rpf.read_at(i).ok()?).ok()?)
     }
 
     fn read(game: &Path) -> Surfaces {
@@ -117,6 +162,13 @@ impl Surfaces {
 pub(crate) fn surfaces(game: &Path) -> Arc<Surfaces> {
     static KNOWN: super::cache::PerGame<Surfaces> = super::cache::PerGame::new();
     KNOWN.get(game, || rage_rpf::in_own_threads(|| Surfaces::read(game)), |s| !s.0.is_empty())
+}
+
+/// The sets of materials of a game's clothes; read on first use and kept.
+pub(crate) fn garments(game: &Path) -> Arc<Surfaces> {
+    static CLOTHES: super::cache::PerGame<Surfaces> = super::cache::PerGame::new();
+    let read = || rage_rpf::in_own_threads(|| Surfaces::read_garments(game)).unwrap_or_default();
+    CLOTHES.get(game, read, |s| !s.0.is_empty())
 }
 
 /// The picture of a part's colours, named `name`: each pixel of the picture
@@ -222,6 +274,12 @@ fn colour_vertices(drawable: &mut Drawable, shader: u16, slots: &Slots, made: &m
         }
     }
     drawable.meshes = meshes;
+    // What is left without a mesh is not to be taken for a shader that lacks its colours.
+    if let Some((_, copy)) = copies.iter().min()
+        && drawable.meshes.iter().all(|mesh| mesh.shader != shader)
+    {
+        drawable.shaders[usize::from(shader)] = drawable.shaders[usize::from(*copy)].clone();
+    }
 }
 
 /// Paints weapon models in the colours of the set of materials `set`. The
@@ -230,6 +288,16 @@ pub(crate) fn wear(game: &Path, set: u32, drawables: &mut [(String, Drawable)]) 
     let all = surfaces(game);
     let Some(slots) = all.slots(set) else { return Vec::new() };
     let catalog = crate::gta6_textures::catalog(game);
+    paint_slots(&|key| catalog.texture(key), (set, slots), drawables)
+}
+
+/// Paints models in the colours of a set of materials (its name and the colours of its slots), where
+/// their shaders have slots. `stored` reads a texture of the pools. The textures made for them.
+pub(crate) fn paint_slots(
+    stored: &dyn Fn(u64) -> Option<Texture>,
+    (set, slots): (u32, &Slots),
+    drawables: &mut [(String, Drawable)],
+) -> Vec<Texture> {
     let mut made: Vec<Texture> = Vec::new();
     for (_, drawable) in drawables.iter_mut() {
         let count = drawable.shaders.len();
@@ -241,7 +309,7 @@ pub(crate) fn wear(game: &Path, set: u32, drawables: &mut [(String, Drawable)]) 
             let painted = known
                 || u64::from_str_radix(key, 16)
                     .ok()
-                    .and_then(|key| catalog.texture(key))
+                    .and_then(stored)
                     .and_then(|texture| picture(&name, &texture, slots))
                     .map(|picture| made.push(picture))
                     .is_some();

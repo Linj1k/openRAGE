@@ -19,6 +19,9 @@
 //! vehicle's part it belongs to, the same for all vehicles: 0 the body, 1 the
 //! bonnet, 4 the roof, 35 the wheels, 255 glass and lights.
 //!
+//! **Fitted parts.** Pickups and trucks end behind the cab: their bed or body is a model of its own
+//! (`rebel_pickup`), which the metadata puts on a bone of the vehicle, like the engines of boats ([`fit`]).
+//!
 //! **Liveries** are stickers laid on that surface: see [`stickers`].
 
 use std::path::Path;
@@ -26,6 +29,7 @@ use std::path::Path;
 use anyhow::Result;
 use rage_formats::drawable::{Drawable, Mesh, Shader, Skeleton, param};
 use rage_formats::math::{self, Mat4};
+use rayon::prelude::*;
 
 pub(crate) mod stickers;
 
@@ -452,6 +456,50 @@ pub(crate) fn load(game: &Path, path: &str) -> Result<LoadedModel> {
     }
     model.sort_materials();
     Ok(model)
+}
+
+/// Puts on a vehicle what its own model lacks: the bed of a pickup, the body of a truck (`parts`: the bone
+/// each goes on and the path of its coarse model).
+pub(crate) fn fit(game: &Path, model: &mut LoadedModel, parts: &[(u32, String)]) {
+    let Some(skeleton) = model.skeleton.clone() else { return };
+    let world = skeleton.world_transforms();
+    let bone_of = |hash: u32| skeleton.bones.iter().position(|b| rage_core::hash::joaat(&b.name) == hash);
+    // A bone the vehicle lacks is one of another part.
+    let wanted: Vec<(usize, &String)> = parts.iter().filter_map(|(bone, path)| Some((bone_of(*bone)?, path))).collect();
+    let load = |path: &str| {
+        let fine = finest(path).and_then(|fine| crate::models::load(game, None, &fine).ok());
+        fine.or_else(|| crate::models::load(game, None, path).ok())
+    };
+    let loaded: Vec<_> = wanted.par_iter().map(|(bone, path)| (*bone, *path, load(path))).collect();
+    for (bone, path, part) in loaded {
+        let Some(part) = part else { continue };
+        let name = path.rsplit('/').next().and_then(|file| file.split('.').next()).unwrap_or(path);
+        for (_, drawable) in part.drawables {
+            model.parts.push(Part {
+                name: name.to_owned(),
+                group: "Fitted parts".to_owned(),
+                drawable: model.drawables.len(),
+                transform: math::IDENTITY,
+                visible: true,
+                bone: Some(bone),
+            });
+            model.drawables.push((name.to_owned(), seated(drawable, &world[bone])));
+        }
+        for (textures, dictionary) in part.external {
+            model.add_textures(format!("{textures} ({name})"), dictionary);
+        }
+    }
+    model.sort_materials();
+}
+
+/// A part in the space of the vehicle, as its liveries need it. It moves as a whole.
+fn seated(drawable: Drawable, bone: &Mat4) -> Drawable {
+    let mut drawable = stiff(drawable);
+    for mesh in &mut drawable.meshes {
+        mesh.positions.iter_mut().for_each(|p| *p = math::transform_point(bone, *p));
+        mesh.normals.iter_mut().for_each(|n| *n = math::transform_dir(bone, *n));
+    }
+    drawable
 }
 
 #[cfg(test)]

@@ -75,7 +75,10 @@ fn an_outfit_gives_its_pieces_with_what_their_parents_say() {
 fn a_palette_colours_clothes_without_an_average_colour() {
     let mut kit = kit();
     kit.items.get_mut(&joaat("shirt")).unwrap().states[0].colour = None;
-    let colour = |item: &str| kit.piece(joaat(item), 0, &colours()).unwrap().colour;
+    let colour = |item: &str| {
+        let colouring = colouring(&kit.piece(joaat(item), 0, &colours()).unwrap(), &|_| None)?;
+        colouring.texture.data.first_chunk::<3>().copied()
+    };
     assert_eq!(colour("red shirt"), Some([1, 0, 0]));
     assert_eq!(colour("shirt"), None, "number 0 is no choice");
 }
@@ -148,6 +151,18 @@ fn a_piece_is_shown_in_its_picture_its_palette_or_its_average_colour() {
         );
         assert!(colouring(&Piece { colour: None, ..piece.clone() }, none).is_none());
     }
+}
+
+#[test]
+fn materials_far_from_the_average_colour_are_not_those_of_the_piece() {
+    let mut slots = [None; 8];
+    (slots[0], slots[3]) = (Some([200, 200, 200]), Some([10, 40, 60]));
+    let piece = |colour| Piece { colour, ..Piece::default() };
+    assert!(fits(&piece(None), &slots), "nothing speaks against them");
+    assert!(fits(&piece(Some([180, 210, 170])), &slots), "near the first slot");
+    assert!(!fits(&piece(Some([10, 40, 60])), &slots), "near another one only");
+    slots[0] = None;
+    assert!(fits(&piece(Some([10, 40, 60])), &slots));
 }
 
 #[test]

@@ -38,7 +38,7 @@ pub fn cache_root() -> Option<PathBuf> {
 
 /// How the models of a game are drawn: counted up when they look different than before. The pictures
 /// in these folders are all made on this computer, and those of an older version are made again.
-const LOOKS: [(&str, &str); 3] = [("gta4", "3"), ("gta5", "1"), ("gta6", "2")];
+const LOOKS: [(&str, &str); 3] = [("gta4", "2"), ("gta5", "1"), ("gta6", "3")];
 
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {
