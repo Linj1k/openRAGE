@@ -29,7 +29,8 @@ full path: `data.rpf/data/example.#mt` becomes `mods/data.rpf/data/example.#mt`,
 where `data.rpf` is a folder. Nothing else in the game folder is written. Export,
 replace, import, delete (of the changed copy; the game's own files are never
 removed), undo, history and the "Mods" view work on these files, in the window
-and with `put`, `rm`, `undo`, `history` and `mods`.
+and with `put`, `rm`, `undo`, `history` and `mods`. In the file list files can be
+copied and pasted; only files that are not the game's own can be cut.
 
 Every way to change an archive itself is refused before anything is copied, for
 plugins and packages too.

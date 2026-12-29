@@ -19,6 +19,9 @@ holds the same.
 - **Create:** make a file without a template.
 - **GUI** is the explorer, **CLI** the `openrage` command. Every change goes into
   the `mods` folder (or where you chose) and can be undone.
+- Files and folders of any format can be copied, cut and pasted in the file list
+  (GUI). Models and textures of Legacy and Enhanced differ, so those are refused
+  in the other edition, as are scripts.
 
 ## Matrix
 

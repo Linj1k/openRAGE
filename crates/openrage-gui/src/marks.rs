@@ -118,6 +118,7 @@ pub(crate) fn offers_audio(listing: &Listing, item: &Item) -> bool {
 /// and folders and archives that may hold some.
 pub(crate) fn offers_openformats(listing: &Listing, item: &Item) -> bool {
     convertible(listing, item)
+        && takes_openformats()
         && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive)
             || openrage_app::openformats::Kind::of_game_file(&item.name).is_some()
             || exports::is_gta5_audio(listing, item))

@@ -164,7 +164,7 @@ pub struct Source {
 }
 
 impl Source {
-    fn resolve(&self, vpath: &str) -> Result<Node> {
+    pub(crate) fn resolve(&self, vpath: &str) -> Result<Node> {
         Ok(if self.overlay {
             rage_mods::resolve(&self.game_dir, vpath, self.keys.clone())?.0
         } else {
