@@ -72,7 +72,7 @@ impl VehicleServer {
     }
 
     #[tool(
-        description = "Render a PNG photo of a GTA V YFT or YDR from a camera preset or a custom angle. Auto-frame the entire vehicle by default, then adjust zoom and composition for detail shots.",
+        description = "Render a PNG photo of a GTA V YFT or YDR from a camera preset or a custom angle. Auto-frame the entire vehicle by default, then adjust zoom, composition and glass opacity. Use glass_texture to target glass by diffuse texture.",
         annotations(title = "Take vehicle photo", read_only_hint = true, open_world_hint = false)
     )]
     async fn take_vehicle_photo(&self, Parameters(request): Parameters<photo::Request>) -> CallToolResult {

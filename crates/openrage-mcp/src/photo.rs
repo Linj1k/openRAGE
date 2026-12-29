@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use openrage_app::render::{self, Camera, Materials, View};
+use openrage_app::render::{self, Camera, GlassOpacity, Materials, SceneItem, View};
+use rage_formats::math;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
     schemars,
@@ -75,6 +76,10 @@ pub struct Request {
     width: Option<u32>,
     /// Image height in pixels (256 to 1600). Default: 650.
     height: Option<u32>,
+    /// Vehicle glass opacity from 0 (invisible) to 1 (fully opaque). Omit to use the model's normal glazing.
+    glass_opacity: Option<f32>,
+    /// Optional diffuse texture name to apply glass_opacity to specific glass only, e.g. glass22 for the Audi's windows.
+    glass_texture: Option<String>,
     /// Background fill. Default: light.
     #[serde(default)]
     background: Background,
@@ -93,6 +98,13 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     ensure!(yaw.is_finite() && (-89.9..=89.9).contains(&pitch), "Invalid camera angles");
     ensure!((0.5..=3.0).contains(&zoom) && (20.0..=70.0).contains(&fov), "Invalid zoom or field of view");
     ensure!(shift.iter().all(|v| (-0.5..=0.5).contains(v)), "Camera shift must be between -0.5 and 0.5");
+    ensure!(
+        request.glass_opacity.is_none_or(|opacity| (0.0..=1.0).contains(&opacity)),
+        "Glass opacity must be between 0 and 1"
+    );
+    ensure!(request.glass_texture.is_none() || request.glass_opacity.is_some(), "glass_texture requires glass_opacity");
+    let glass =
+        request.glass_opacity.map(|opacity| GlassOpacity { opacity, texture: request.glass_texture.as_deref() });
     let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
     let dictionaries = vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?;
     let texture_errors: usize = dictionaries.iter().map(|(_, dictionary)| dictionary.errors.len()).sum();
@@ -111,11 +123,23 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         ensure!(pixels <= 96 * 1024 * 1024, "Texture dictionaries exceed the render pixel budget");
     }
     let look = model.default_look();
+    if let Some(option) = glass.filter(|option| option.texture.is_some()) {
+        ensure!(
+            model.shown(&look.parts).any(|(part, drawable)| drawable.meshes.iter().any(|mesh| {
+                model.tint(&look, part.drawable, mesh.shader).is_some()
+                    && drawable.shaders.get(usize::from(mesh.shader)).is_some_and(|shader| {
+                        drawable.is_vehicle_glass_material(shader) && option.matches_texture(shader)
+                    })
+            })),
+            "No visible vehicle glass uses that diffuse texture"
+        );
+    }
     let (lo, hi) = render::bounds(&model, &look.parts).context("The model contains no visible geometry")?;
     let view = View { yaw: yaw.rem_euclid(360.0).to_radians(), pitch: pitch.to_radians(), zoom };
     let camera = frame(lo, hi, view, fov.to_radians(), [width as f32, height as f32], shift);
     let materials = Materials::new(&model);
-    let mut rgba = render::render_camera(&model, &look, &materials, &camera, None, width as usize, height as usize);
+    let item = SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: None };
+    let mut rgba = render::render_scene_with_glass(&[item], &camera, width as usize, height as usize, glass);
     ensure!(
         rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0),
         "The camera did not capture the model; try reset framing with zoom 1 and zero shift"
@@ -133,6 +157,8 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "zoom": zoom,
         "shift_x": shift[0],
         "shift_y": shift[1],
+        "glass_opacity": request.glass_opacity,
+        "glass_texture": request.glass_texture,
         "texture_paths": texture_paths,
         "texture_parse_errors": texture_errors,
     }));

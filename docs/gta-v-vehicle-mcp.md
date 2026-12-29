@@ -66,6 +66,7 @@ Use `take_vehicle_photo` with the path to a `.yft` or `.ydr`. The default shot c
 
 - Set `view` to `front_three_quarter`, `rear_three_quarter`, `front`, `rear`, `left`, `right`, or `top`. Override the preset with `yaw` and `pitch` in degrees.
 - Set `zoom` above 1 for a close-up and adjust `shift_x` and `shift_y` to place the subject in the frame. Positive shifts move it right and up. Use `fov` to adjust the perspective.
+- Set `glass_opacity` from 0 (invisible) to 1 (opaque). Pass `glass_texture` to target glazing that uses the diffuse texture shown by `list_vehicle_components`. Glazing that uses a different texture keeps its usual opacity. Omit both to use the normal material shading.
 - Set `width` and `height` between 256 and 1600 pixels. Set `background` to `light`, `dark`, or `transparent`.
 - Matching YTD dictionaries are loaded automatically, including for `_hi.yft` files. Pass `texture_paths` if you want to use an explicit set of dictionaries.
 

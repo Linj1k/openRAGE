@@ -1,6 +1,6 @@
 use super::support::*;
 use crate::models::LoadedModel;
-use crate::render::{Materials, SceneItem, fly_camera, render_scene};
+use crate::render::{GlassOpacity, Materials, SceneItem, fly_camera, render_scene, render_scene_with_glass};
 use rage_formats::{drawable::param, math};
 
 #[test]
@@ -247,4 +247,31 @@ fn a_badge_using_the_glass_map_blends_without_affecting_other_badges() {
     model.drawables[0].1.meshes.truncate(1);
     let alpha = pixel(&draw(&model, &model.default_look(), &view()), W, 16, 16)[3];
     assert!((1..255).contains(&alpha));
+}
+
+#[test]
+fn the_glass_opacity_override_targets_only_the_selected_texture() {
+    let glass = rage_core::hash::joaat("vehicle_vehglass");
+    let mut lens = triangle(1, 0.0);
+    for position in &mut lens.positions {
+        position[0] += 3.0;
+    }
+    let model = model(
+        vec![triangle(0, 0.0), lens],
+        vec![shader(glass, &[(param::DIFFUSE_SAMPLER, "window")]), shader(glass, &[(param::DIFFUSE_SAMPLER, "lens")])],
+        vec![],
+    );
+    let (look, materials) = (model.default_look(), Materials::new(&model));
+    let items =
+        [SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: None }];
+    let default = render_scene(&items, &view(), 64, 64);
+    let unchanged_lens = pixel(&default, 64, 60, 40);
+    assert!((1..255).contains(&unchanged_lens[3]));
+
+    for (opacity, expected) in [(0.0, 0), (0.25, 64), (1.0, 255)] {
+        let options = GlassOpacity { opacity, texture: Some("WINDOW") };
+        let image = render_scene_with_glass(&items, &view(), 64, 64, Some(options));
+        assert_eq!(pixel(&image, 64, 32, 32)[3], expected);
+        assert_eq!(pixel(&image, 64, 60, 40), unchanged_lens);
+    }
 }

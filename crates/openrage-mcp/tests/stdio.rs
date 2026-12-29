@@ -243,6 +243,15 @@ fn renders_a_framed_png_with_camera_and_texture_settings() {
 
     let oversize = client.call("take_vehicle_photo", json!({"path": "test_hi.yft", "width": 2000}));
     assert_eq!(oversize["isError"], true);
+
+    for arguments in [
+        json!({"path": "test_hi.yft", "glass_opacity": 1.1}),
+        json!({"path": "test_hi.yft", "glass_texture": "test_diffuse"}),
+        json!({"path": "test_hi.yft", "glass_opacity": 0.2, "glass_texture": "test_diffuse"}),
+    ] {
+        let rejected = client.call("take_vehicle_photo", arguments);
+        assert_eq!(rejected["isError"], true);
+    }
 }
 
 fn image_bounds(photo: &Value) -> (u32, u32, u32, u32) {

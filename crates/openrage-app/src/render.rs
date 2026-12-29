@@ -418,6 +418,22 @@ pub fn render_camera(
     render_scene(&[SceneItem { model, look, materials, transform: math::IDENTITY, skin }], camera, width, height)
 }
 
+/// Overrides the opacity of vehicle glass during rasterization.
+#[derive(Clone, Copy)]
+pub struct GlassOpacity<'a> {
+    /// 0 is invisible and 1 is opaque.
+    pub opacity: f32,
+    /// Optional diffuse texture name to limit the override to matching glass.
+    pub texture: Option<&'a str>,
+}
+
+impl GlassOpacity<'_> {
+    /// Whether this override targets the shader's diffuse texture.
+    pub fn matches_texture(self, shader: &rage_formats::drawable::Shader) -> bool {
+        self.texture.is_none_or(|texture| shader.base_texture().is_some_and(|name| name.eq_ignore_ascii_case(texture)))
+    }
+}
+
 /// One model of a scene: what is shown, where it stands and its pose.
 pub struct SceneItem<'a> {
     pub model: &'a LoadedModel,
@@ -512,6 +528,7 @@ struct MeshShade<'a> {
     /// Dirt: how much of each channel of `img` is its opacity.
     dirt: Option<[f32; 3]>,
     glass: bool,
+    glass_opacity: Option<f32>,
     has_uv: bool,
     has_n: bool,
     positions: Vec<[f32; 3]>,
@@ -604,7 +621,9 @@ impl MeshShade<'_> {
         // Headlight plus a little sky light; double-sided.
         let light = 0.25 + 0.65 * dot(n, forward).abs() + 0.1 * n[2].max(0.0);
         let [r, g, b] = [0, 1, 2].map(|k| (base[k] * light * 255.0).clamp(0.0, 255.0) as u8);
-        let alpha = if self.glass {
+        let alpha = if let Some(opacity) = self.glass_opacity {
+            opacity
+        } else if self.glass {
             // Like the studio preview, the glass reflects more at a grazing angle.
             let grazing = (1.0 - dot(n, forward).abs().min(1.0)).powi(3);
             (0.16 + base[3] * 0.25 + grazing * 0.6).min(0.9)
@@ -706,6 +725,7 @@ fn mesh_shade<'a>(
     part: &crate::models::Part,
     mesh: &'a rage_formats::drawable::Mesh,
     cam: &Projector,
+    glass_override: Option<GlassOpacity<'_>>,
 ) -> Option<MeshShade<'a>> {
     let SceneItem { model, look, materials, transform: placement, skin } = *item;
     let tint = model.tint(look, part.drawable, mesh.shader)?;
@@ -713,6 +733,12 @@ fn mesh_shade<'a>(
     let drawable = &model.drawables[part.drawable].1;
     let shader = drawable.shaders.get(usize::from(mesh.shader));
     let glass = shader.is_some_and(|s| drawable.is_vehicle_glass_material(s));
+    let glass_opacity = glass_override
+        .filter(|option| glass && shader.is_some_and(|shader| option.matches_texture(shader)))
+        .map(|option| option.opacity.clamp(0.0, 1.0));
+    if glass_opacity == Some(0.0) {
+        return None;
+    }
     let decal = shader.and_then(|s| s.decal);
     let dirt = match decal {
         // Models are looked at from up close here. Dirt without its picture has no shape.
@@ -735,6 +761,7 @@ fn mesh_shade<'a>(
         overlay,
         dirt,
         glass,
+        glass_opacity,
         has_uv: mesh.uvs.len() == mesh.positions.len(),
         has_n: mesh.normals.len() == mesh.positions.len(),
         positions,
@@ -782,6 +809,17 @@ pub fn posed_meshes<'a>(model: &'a LoadedModel, look: &'a Look, skin: Option<&[m
 /// Renders several models into one straight RGBA image (software; for previews and
 /// when there is no GPU).
 pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: usize) -> Vec<u8> {
+    render_scene_with_glass(items, camera, width, height, None)
+}
+
+/// Renders a scene with an optional vehicle glazing opacity override.
+pub fn render_scene_with_glass(
+    items: &[SceneItem],
+    camera: &Camera,
+    width: usize,
+    height: usize,
+    glass_override: Option<GlassOpacity<'_>>,
+) -> Vec<u8> {
     let (w, h) = (width.max(1), height.max(1));
     // Transparent background: the UI (or the PNG viewer) shows through.
     let mut target = Target { color: vec![0u8; w * h * 4], depth: vec![f32::INFINITY; w * h], w, h };
@@ -796,7 +834,7 @@ pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: 
     for item in items {
         for (part, d) in item.model.shown(&item.look.parts) {
             for mesh in &d.meshes {
-                let Some(shade) = mesh_shade(item, part, mesh, &cam) else { continue };
+                let Some(shade) = mesh_shade(item, part, mesh, &cam, glass_override) else { continue };
                 for tri in mesh.indices.as_chunks::<3>().0 {
                     if let Some(tri) = shade.setup(tri, near, (target.w, target.h)) {
                         if shade.glass {
