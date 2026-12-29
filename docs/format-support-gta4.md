@@ -39,7 +39,7 @@ the history. The game's own archives are never written this way.
 | `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS | – | look: window, `model`; textures: window; meshes: window, `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
 | `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
 | `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
+| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS | ✅ also empty | window, `textures`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut`, `.tune`, `.sps`, `.dcl`, `.cmb`, `.ped`, `.zon` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |

@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_resource::Resource;
-use rage_rpf::vfs::{self, Node};
+use rage_rpf::vfs::Node;
 
 use super::files::free_path;
 use super::{Conversion, Game, Source, TextureFormat};
@@ -265,11 +265,10 @@ fn png_of(t: &Texture) -> Result<Vec<u8>, String> {
 }
 
 /// Writes one texture into `folder`; the error names the texture.
-fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
-    let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
+pub(super) fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
     let (ext, data) = match format {
         TextureFormat::Dds => ("dds", rage_formats::dds::to_dds(t)),
         TextureFormat::Png => ("png", png_of(t)?),
     };
-    fs::write(folder.join(name).with_extension(ext), data).map_err(|e| format!("{}: {e}", t.name))
+    fs::write(folder.join(crate::textures::export_name(&t.name, ext)), data).map_err(|e| format!("{}: {e}", t.name))
 }
