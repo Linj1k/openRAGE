@@ -20,6 +20,7 @@ mod bones;
 pub use archetype::add_folder_dictionary;
 mod collision;
 mod detail;
+mod gta4_peds;
 mod kept;
 mod lean;
 mod livery;
@@ -1909,6 +1910,7 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
         fit_to_skeleton(&mut drawables, sk);
     }
     if lower.ends_with(".wdd") {
+        gta4_peds::take_other_skins(&mut drawables, &external);
         gta4_mark_heads(&mut drawables, &external);
     }
     livery::put_first_sign(&mut drawables);
@@ -2038,6 +2040,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
     let mut parts = parts::dictionary_parts(&drawables);
     let sizes: Vec<usize> = drawables.iter().map(|(_, d)| d.meshes.iter().map(|m| m.positions.len()).sum()).collect();
     show_whole_bodies(&mut parts, &sizes);
+    gta4_peds::hide_copies(&drawables, &mut parts);
     Ok((drawables, parts))
 }
 
