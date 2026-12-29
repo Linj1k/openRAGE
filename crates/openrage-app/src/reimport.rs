@@ -12,6 +12,7 @@ use rage_rpf::RpfError;
 use rage_rpf::vfs::Node;
 
 use crate::gta4::TextForm;
+use crate::textfile::TextFile;
 use crate::texttable;
 
 /// What an exported file is turned back into.
@@ -36,10 +37,11 @@ fn has_extension(name: &str, ext: &str) -> bool {
 /// The same for a file `name` that is a text, but no XML.
 fn text_of(vpath: &str, name: &str) -> Option<Back> {
     let yldb = texttable::is_rdr2_text_table(vpath).then_some(texttable::Kind::Yldb);
-    if let Some(table) = yldb.or_else(|| texttable::Kind::of(vpath)) {
-        return has_extension(name, table.text_extension()).then_some(Back::Table(table));
-    }
-    TextForm::of(vpath).filter(|f| !f.is_xml() && has_extension(name, "txt")).map(Back::Text)
+    let file = yldb.map(TextFile::Table).or_else(|| TextFile::of(vpath, true))?;
+    has_extension(name, file.text_extension()).then_some(match file {
+        TextFile::Table(kind) => Back::Table(kind),
+        TextFile::Form(form) => Back::Text(form),
+    })
 }
 
 /// What the file `name` can be for the entry `vpath`, by their names.

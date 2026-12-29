@@ -500,6 +500,24 @@ fn place(at: u64) -> String {
     format!("0x{:X}", at.wrapping_sub(ROOT))
 }
 
+/// The version a header says, for a file of `size` bytes; an error if it is none of a network that is known.
+fn version(head: &[u8], size: usize) -> Result<u32, ResourceError> {
+    if !head.starts_with(b"MoVE") {
+        return Err(bad("not a move network"));
+    }
+    let version = head.u32_at(4).unwrap_or(0);
+    // Where the size is, which is that behind the header.
+    let field = match version {
+        VERSION => 0x14,
+        VERSION_RDR2 => 0x18,
+        _ => return Err(bad(format!("a move network of the unknown version {version}"))),
+    };
+    if head.u32_at(field).map(|len| len as usize + HEADER) != Some(size) {
+        return Err(bad("a move network of another size than it says"));
+    }
+    Ok(version)
+}
+
 pub struct MoveNetwork;
 
 impl Table for MoveNetwork {
@@ -507,20 +525,7 @@ impl Table for MoveNetwork {
 
     fn describe<'a>(res: &'a Resource, sheet: &mut Sheet<'a>) -> Result<usize, ResourceError> {
         let mut seen = Coverage::new(res);
-        let head = seen.take(ROOT, HEADER)?;
-        if !head.starts_with(b"MoVE") {
-            return Err(bad("not a move network"));
-        }
-        let version = head.u32_at(4).unwrap_or(0);
-        // Where the size is, which is that behind the header.
-        let size = match version {
-            VERSION => 0x14,
-            VERSION_RDR2 => 0x18,
-            _ => return Err(bad(format!("a move network of the unknown version {version}"))),
-        };
-        if head.u32_at(size).map(|len| len as usize + HEADER) != Some(res.system.len()) {
-            return Err(bad("a move network of another size than it says"));
-        }
+        let version = version(seen.take(ROOT, HEADER)?, res.system.len())?;
         sheet.item(Self::ELEMENT);
         sheet.inside(|sheet| {
             let mut walk = Walk { sheet, res, seen, next: Vec::new(), met: Default::default() };

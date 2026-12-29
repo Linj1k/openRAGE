@@ -94,7 +94,7 @@ fn condition(code: u16) -> Option<(bool, usize, usize)> {
         0 | 1 => (true, 0, 2),
         2..=4 => (false, 1, 0),
         5..=8 => (true, 0, 1),
-        9 => (false, 0, 1),
+        9 | 10 => (false, 0, 1),
         12..=16 => (true, 1, 0),
         _ => return None,
     })
@@ -219,14 +219,15 @@ impl<'a> Walk<'_, 'a> {
     }
 
     fn solver(&mut self, at: u64) -> Result<(), ResourceError> {
-        let kind = self.word(at + 8)?;
+        let (kind, flags) = (self.word(at + 8)?, self.res.u64(at + 16)?);
         let known =
             solver(kind).ok_or_else(|| bad(format!("a move network has a solver of the unknown kind {kind}")))?;
-        let (flags, node) = (self.res.u64(at + 16)?, self.node_at(at + 12)?);
         let count = solver_values(kind, known);
-        if self.res.u64(at + 24)? != 0 || flags.checked_shr(count as u32 * 2).unwrap_or(0) != 0 {
+        // Nothing may be in the flags behind the values, nor in the words behind the flags.
+        if self.res.u64(at + 24)? | flags >> (count * 2) != 0 {
             return Err(bad("a solver of a move network has values that are not known"));
         }
+        let node = self.node_at(at + 12)?;
         self.head(at, "Solver")?.fixed("kind", kind).fixed("node", node);
         self.sheet.enter();
         let mut next = at + 32;
@@ -300,11 +301,17 @@ impl<'a> Walk<'_, 'a> {
         let end = self.states(list, states)?;
         self.seen.take(at, (end - at) as usize)?;
         self.state_transitions(at, transitions)?;
+        self.short_transitions(at)?;
+        self.sheet.leave();
+        Ok(())
+    }
+
+    /// The second list of transitions of the state machine at `at`.
+    fn short_transitions(&mut self, at: u64) -> Result<(), ResourceError> {
         let mut next = self.link(at + 0x28)?;
         for _ in 0..self.word(at + 0x24)? {
             next = self.short_transition(next)?;
         }
-        self.sheet.leave();
         Ok(())
     }
 
@@ -355,24 +362,22 @@ impl<'a> Walk<'_, 'a> {
         let (code, more) = (self.res.u16(at)?, self.res.u16(at + 2)?);
         let (parameter, words, numbers) =
             condition(code).ok_or_else(|| bad(format!("a move network has the unknown condition {code}")))?;
-        let mut next = at + 4;
+        // What it has, in this order: a word that ends a range is behind its numbers.
+        let parts = [
+            ("parameter", usize::from(parameter)),
+            ("words", words),
+            ("values", numbers),
+            ("words", usize::from(numbers == 2)),
+        ];
         let mut item = self.item("Condition");
         item.fixed("type", code).fixed("flag", more);
-        if parameter {
-            item.shown("parameter", Number::Hash, next, 1)?;
-            next += 4;
-        }
-        if words > 0 {
-            item.shown("words", Number::Hash, next, words)?;
-            next += words as u64 * 4;
-        }
-        if numbers > 0 {
-            item.numbers("values", Number::F32, next, numbers)?;
-            next += numbers as u64 * 4;
-        }
-        if numbers == 2 {
-            item.shown("words", Number::Hash, next, 1)?;
-            next += 4;
+        let mut next = at + 4;
+        for (name, count) in parts.into_iter().filter(|(_, count)| *count > 0) {
+            match name {
+                "values" => item.numbers(name, Number::F32, next, count)?,
+                _ => item.shown(name, Number::Hash, next, count)?,
+            };
+            next += count as u64 * 4;
         }
         Ok(next)
     }
@@ -433,6 +438,6 @@ mod tests {
         };
         assert!(error(&[11, 0, 0, 0, 0xA5], 7).contains("unknown type 7"));
         assert!(error(&[12, 0, 0, 0, 0xA6], 99).contains("unknown type 99"));
-        assert!(error(&[2, 0, 0, 0, 7], 10).contains("unknown condition 10"));
+        assert!(error(&[2, 0, 0, 0, 7], 11).contains("unknown condition 11"));
     }
 }
