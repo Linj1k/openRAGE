@@ -191,6 +191,7 @@ struct VsIn {
     @location(4) joints: vec4<u32>,
     @location(5) uv1: vec2<f32>,
     @location(11) shading: vec4<f32>,
+    @location(12) paint: vec4<f32>,
     // Per placement: where it is, and the material's colour (multiplied with
     // the texture).
     @location(6) model_0: vec4<f32>,
@@ -215,6 +216,8 @@ struct VsOut {
     // picture's red, green and blue is its opacity.
     @location(7) dirt: vec3<f32>,
     @location(8) @interpolate(flat) dirt_mask: vec3<f32>,
+    // A colour for the base (alpha 1) or the overlay (alpha 0).
+    @location(9) paint: vec4<f32>,
 };
 
 // Three numbers from 0 to 1 that one carries (`packed`).
@@ -249,6 +252,7 @@ fn vs_main(v: VsIn) -> VsOut {
     o.shading = v.shading.ragb;
     o.uv = v.uv;
     o.uv1 = v.uv1;
+    o.paint = v.paint;
     if (v.shading.g > 0.25 && v.shading.g < 0.75) {
         o.uv1 = world.xy * GROUND_REPEATS;
     }
@@ -571,7 +575,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
             light = light + l.color.rgb * amount;
         }
     }
-    var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    let white = vec3<f32>(1.0);
+    let under = base.rgb * i.tint * mix(white, i.paint.rgb, min(i.paint.a * 2.0, 1.0));
+    let over = layer.rgb * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
+    var colour = mix(under, over, layer.a * i.shading.y);
     if (tinted) {
         colour = tinted_terrain_colour(i, ux, uy, vx, vy);
     } else if (terrain) {
@@ -714,6 +721,8 @@ struct Vertex {
     uv1: [f32; 2],
     /// [`rage_formats::drawable::Mesh::shading`], in 255ths.
     shading: [u8; 4],
+    /// [`rage_formats::drawable::Mesh::tints`]; white where there are none.
+    paint: [u8; 4],
 }
 
 fn small_normal(n: [f32; 3]) -> [i8; 4] {
@@ -1058,7 +1067,7 @@ fn init() -> Option<Gpu> {
                 Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint16x4, 5 => Float32x2, 11 => Unorm8x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint16x4, 5 => Float32x2, 11 => Unorm8x4, 12 => Unorm8x4],
                 }),
                 Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as u64,
@@ -1746,6 +1755,7 @@ fn placed_vertices(
                 _ => [0.0; 2],
             },
             shading: vertex_shading(mesh, i, ground, decal),
+            paint: mesh.tints.get(i).copied().unwrap_or([255; 4]),
         })
         .collect()
 }

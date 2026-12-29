@@ -560,19 +560,30 @@ impl MeshShade<'_> {
                 base = [colour[0], colour[1], colour[2], 1.0];
             }
         }
-        for (b, t) in base.iter_mut().zip(self.tint).take(3) {
-            *b *= t;
+        let paint = self.paint(idx, q);
+        for ((b, t), p) in base.iter_mut().zip(self.tint).zip(paint).take(3) {
+            *b *= t * (1.0 + (p - 1.0) * (paint[3] * 2.0).min(1.0));
         }
         Some(base)
+    }
+
+    /// The mesh's own colour there and how much of it is the base's (see [`rage_formats::drawable::Mesh::tints`]).
+    #[inline]
+    fn paint(&self, idx: [usize; 3], q: [f32; 3]) -> [f32; 4] {
+        let [a, b, c] = idx.map(|i| self.mesh.tints.get(i).copied().unwrap_or([255; 4]).map(f32::from));
+        std::array::from_fn(|k| (q[0] * a[k] + q[1] * b[k] + q[2] * c[k]) / 255.0)
     }
 
     #[inline]
     fn blend_overlay(&self, img: Sampler, idx: [usize; 3], q: [f32; 3], base: &mut [f32; 4]) {
         let (u, v) = lerp_uv(&self.mesh.uvs1, idx, q);
         let t = img.0.sample(img.1, u, v);
-        let alpha = t[3] as f32 / 255.0;
+        let paint = self.paint(idx, q);
+        let [a, b, c] = idx.map(|i| self.mesh.shading.get(i).map_or(255.0, |s| f32::from(s[3])));
+        let alpha = t[3] as f32 / 255.0 * (q[0] * a + q[1] * b + q[2] * c) / 255.0;
         for k in 0..3 {
-            base[k] += (t[k] as f32 / 255.0 - base[k]) * alpha;
+            let over = t[k] as f32 / 255.0 * (paint[k] + (1.0 - paint[k]) * (paint[3] * 2.0 - 1.0).max(0.0));
+            base[k] += (over - base[k]) * alpha;
         }
     }
 
