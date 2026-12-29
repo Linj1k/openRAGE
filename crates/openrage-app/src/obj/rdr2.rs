@@ -9,7 +9,7 @@ use rage_formats::ybn_write;
 use rage_formats::ydr_write::{self as w, NewMesh, Place};
 use rage_resource::Resource;
 
-use crate::models::bone_of_tag;
+use crate::models::{fit_drawable, is_cloth_shader};
 
 use super::{ImportOptions, ObjMesh, Target, Weights, find_name, parts_of, place, skin};
 
@@ -128,8 +128,10 @@ fn target(template: &Resource, place: Place, names: Vec<String>, worn: Option<&S
     }
     if !slots.is_empty() {
         let skeleton = worn.filter(|w| knows_more(w, &skeleton, slots.values())).cloned().unwrap_or(skeleton);
+        let shaders = original.shaders.iter().enumerate();
+        let cloth = shaders.filter(|(_, s)| is_cloth_shader(s.name_hash)).map(|(i, _)| i as u16).collect();
         let nearest = by_skeleton(original, &skeleton);
-        t.rig = Some(skin::Rig { skeleton, nearest, slots: Some(slots) });
+        t.rig = Some(skin::Rig { skeleton, nearest, slots: Some(slots), cloth });
     }
     Ok(t)
 }
@@ -143,15 +145,10 @@ fn knows_more<'a>(worn: &Skeleton, own: &Skeleton, mut slots: impl Iterator<Item
 
 /// The original's weights, as bones of `skeleton` (a ped's part names its bones by tag) as an export has them.
 fn by_skeleton(mut original: Drawable, skeleton: &Skeleton) -> Option<Weights> {
-    let own = original.skeleton.take();
+    let by_tag = original.meshes.iter().any(|m| !m.bone_tags.is_empty());
     original.meshes.retain(|m| m.bone_tags.is_empty() || !skeleton.bones.is_empty());
-    for mesh in &mut original.meshes {
-        let bones: Vec<u16> = mesh.bone_tags.iter().map(|&t| bone_of_tag(skeleton, own.as_ref(), t)).collect();
-        if !bones.is_empty() {
-            for b in mesh.bone_indices.iter_mut().flatten() {
-                *b = bones.get(usize::from(*b)).copied().unwrap_or(0);
-            }
-        }
+    if by_tag && !skeleton.bones.is_empty() {
+        fit_drawable(&mut original, skeleton);
     }
     Weights::from_meshes(&original.meshes)
 }
@@ -159,6 +156,27 @@ fn by_skeleton(mut original: Drawable, skeleton: &Skeleton) -> Option<Weights> {
 /// Writes the meshes (one list per detail level) into the model `template` at `vpath`: every part to its
 /// place ([`targets_of`]). The shaders and their pictures stay the template's.
 pub fn import(template: &Resource, vpath: &str, levels: Vec<Vec<ObjMesh>>, options: ImportOptions) -> Result<Imported> {
+    let again = options.skeleton.is_some().then(|| levels.clone());
+    let done = import_once(template, vpath, levels, options)?;
+    // The file binds vertices to bones the original's meshes do not use (a whole character in place of a shirt):
+    // the models get them, too.
+    let missing = |t: &&Target| !t.materials.is_empty() && !t.missing_bones.is_empty();
+    let Some(levels) = again.filter(|_| done.targets.iter().any(|t| missing(&t))) else { return Ok(done) };
+    let mut wider = template.clone();
+    for t in done.targets.iter().filter(missing) {
+        let tags: Vec<u16> = t.missing_bones.iter().copied().collect();
+        wider = w::with_bones_rdr2_at(&wider, t.place, &tags)
+            .with_context(|| format!("{}: the file's bones", t.names.first().map_or("the drawable", String::as_str)))?;
+    }
+    import_once(&wider, vpath, levels, options)
+}
+
+fn import_once(
+    template: &Resource,
+    vpath: &str,
+    levels: Vec<Vec<ObjMesh>>,
+    options: ImportOptions,
+) -> Result<Imported> {
     let textures = HashMap::new();
     let mut fitter = options.fitter(targets_of(template, vpath, options.drawable, options.skeleton)?, &textures)?;
     let fitted: Vec<Vec<Vec<NewMesh>>> = levels.into_iter().map(|l| fitter.level(l)).collect();

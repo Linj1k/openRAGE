@@ -4,8 +4,8 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::{
-    FORMAT_RGBA8_UINT, NewMesh, Place, SLOT_INDICES, SYS, TemplateGeometry, bad, drawable_address, read_slots,
-    template_geometries,
+    Appender, FORMAT_RGBA8_UINT, NewMesh, Place, SLOT_INDICES, SYS, TemplateGeometry, bad, drawable_address,
+    read_slots, template_geometries,
 };
 use crate::drawable::{Gen, read_drawable_gen};
 use crate::math;
@@ -98,6 +98,47 @@ pub fn bone_slots_rdr2_at(template: &Resource, place: Place, shader: u16) -> Res
         return Ok(Some(BoneSlots { bones: (0..256).collect(), by_tag: false }));
     }
     Ok(Some(BoneSlots { bones: tags, by_tag: true }))
+}
+
+/// The most bones a model's list can name: its count and the vertices' indices are bytes.
+const MAX_MODEL_BONES_RDR2: usize = 255;
+
+/// The template with `tags` added to the bone lists of the skinned models at `place`, so that new meshes can be
+/// bound to them. Models that number the skeleton's bones, or whose geometries have a table of their own, stay as
+/// they are.
+pub fn with_bones_rdr2_at(template: &Resource, place: Place, tags: &[u16]) -> Result<Resource, ResourceError> {
+    let mut models: Vec<u64> =
+        template_geometries(template, drawable_address(template, place)?)?.iter().map(|g| g.model).collect();
+    models.sort_unstable();
+    models.dedup();
+    let mut out = Appender { system: template.system.clone() };
+    for model in models {
+        let binding = template.u32(model + 0x30)?;
+        let mut list = if binding >> 8 & 0xFF == 0 { Vec::new() } else { model_tags(template, model, binding)? };
+        if list.is_empty() {
+            continue;
+        }
+        let known = list.len();
+        for tag in tags {
+            if !list.contains(tag) {
+                list.push(*tag);
+            }
+        }
+        if list.len() == known {
+            continue;
+        }
+        if list.len() > MAX_MODEL_BONES_RDR2 {
+            return Err(bad(format!("a model can be bound to {MAX_MODEL_BONES_RDR2} bones, not to {}", list.len())));
+        }
+        let mut data: Vec<u8> = list.iter().flat_map(|t| t.to_le_bytes()).collect();
+        data.resize(data.len().next_multiple_of(16), 0);
+        let table = out.add(&data);
+        let at = (model - SYS) as usize;
+        let fields = out.system.get_mut(at..at + 0x34).ok_or_else(|| bad("a model does not fit the system memory"))?;
+        fields[0x28..0x30].copy_from_slice(&table.to_le_bytes());
+        fields[0x30] = list.len() as u8;
+    }
+    Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })
 }
 
 /// The vertices of a level in model space: those on a bone are in the space of that bone.

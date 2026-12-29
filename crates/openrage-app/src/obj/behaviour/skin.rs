@@ -37,7 +37,7 @@ fn mesh() -> ObjMesh {
 fn target(slots: Option<BoneSlots>) -> Target {
     let mut t = Target::new(Place::Main, Vec::new(), vec![0]);
     let slots = slots.map(|s| HashMap::from([(0, s)]));
-    t.rig = Some(Rig { skeleton: skeleton(), nearest: None, slots });
+    t.rig = Some(Rig { skeleton: skeleton(), nearest: None, slots, cloth: Vec::new() });
     t
 }
 
@@ -94,4 +94,35 @@ fn rigid_pieces_go_into_the_space_of_their_bone() {
     assert_eq!(out[0].positions[0], [-2.0, 0.0, 0.0]);
     assert_eq!(out[1].positions[0], [-5.0, 0.0, 0.0]);
     assert!(out.iter().all(|p| p.indices.len() == 3));
+}
+
+#[test]
+fn bones_the_originals_meshes_do_not_use_and_unknown_joints_are_noted() {
+    let mut t = target(Some(BoneSlots { bones: vec![0, 77], by_tag: true }));
+    t.bind(&mesh(), &[true], 0);
+    assert_eq!(t.missing_bones.iter().copied().collect::<Vec<_>>(), [88]);
+    assert_eq!(t.unknown_joints.iter().map(String::as_str).collect::<Vec<_>>(), ["tail"]);
+    // Numbers are not looked up by tag, so there is nothing to add.
+    let mut t = target(Some(BoneSlots { bones: vec![0, 1], by_tag: false }));
+    t.bind(&mesh(), &[true], 0);
+    assert!(t.missing_bones.is_empty());
+}
+
+#[test]
+fn simulated_cloth_keeps_what_the_original_has_in_place_of_weights() {
+    let mut t = target(Some(BoneSlots { bones: vec![0, 77, 88], by_tag: true }));
+    t.rig.as_mut().unwrap().cloth = vec![0];
+    assert!(t.bind(&mesh(), &[true], 0).blend.is_empty());
+    assert!(!t.uses_own_weights());
+}
+
+#[test]
+fn a_part_that_numbers_its_bones_does_not_take_the_skeleton_it_is_worn_on() {
+    let worn = |by_tag| {
+        let mut t = target(Some(BoneSlots { bones: vec![0, 1], by_tag }));
+        t.rig.as_mut().unwrap().skeleton = Skeleton::default();
+        t.wear(&skeleton());
+        t.rig.unwrap().skeleton.bones.len()
+    };
+    assert_eq!((worn(true), worn(false)), (3, 0));
 }
