@@ -104,8 +104,10 @@ openrage import-openformats pc/data/maps/props/roadside/lamps.img/lamp.wdr lamp/
 ```
 
 `.wdr` ↔ `.odr`, `.wft` ↔ `.oft`, `.wdd` ↔ `.odd`, `.wtd` ↔ `.otd`, laid out as
-OpenIV writes them (compared with published exports). In the window it is
-"Export to openFormats…" in the export menu and "Import openFormats…".
+OpenIV writes them. `.odr` and `.oft` of props were compared with published
+exports; of `.odd`, `.otd` and skinned meshes none was found, their layout is
+from one public description. In the window it is "Export to openFormats…" in the
+export menu and "Import openFormats…".
 
 Taken over from the files: meshes and detail levels with their distances,
 the numbers of the shaders, embedded textures. Files that were not changed
