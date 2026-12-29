@@ -16,7 +16,7 @@ use rage_rpf::vfs::Node;
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
-    "#ascd", "#cov", "#kit", "#fc", "#lfc",
+    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych",
 ];
 
 pub fn is_metadata(name: &str) -> bool {
@@ -67,6 +67,11 @@ pub fn from_bytes(data: &[u8]) -> Result<Xml> {
 /// Like [`from_bytes`] for a file from Red Dead Redemption 2 (its PSO pointers differ).
 pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
     from_bytes_for(data, true, None)
+}
+
+/// Converts the file `name` of `game`, as it is outside an archive, to XML.
+pub fn from_file(game: rage_core::game::Game, name: &str, data: &[u8]) -> Result<Xml> {
+    from_bytes_for(data, game == rage_core::game::Game::Rdr2, Some(name))
 }
 
 /// `name` is the file's, for formats whose XML says it.

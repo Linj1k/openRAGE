@@ -85,9 +85,11 @@ pub(crate) enum Command {
         #[arg(long)]
         expand_archives: bool,
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
-        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `wav` (audio
-        /// containers as WAV files), `openformats` (GTA V models, texture dictionaries and audio as OpenIV's text
-        /// files), `all` (png, xml, glb and wav). Other files are written as they are.
+        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `obj` (models and collisions that
+        /// can be read back), `wav` (audio containers as WAV files), `text` (text tables and GTA IV's files with a
+        /// text form), `swf` (Scaleform movies), `openformats` (GTA V models, texture dictionaries and audio as
+        /// OpenIV's text files), `all` (png, xml, glb, wav, text and swf). Other files are written as they are;
+        /// `openrage formats` lists what each type can become.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,
     },
@@ -291,6 +293,17 @@ pub(crate) enum Command {
         /// Offer pre-releases too (default: the `update_prereleases` setting).
         #[arg(long)]
         pre: bool,
+    },
+    /// List every file type of the games: what it is, how it is shown, exported, edited and imported, and what is
+    /// not possible and why.
+    Formats {
+        /// Only this game: gta4, gta5, gta5e (Enhanced), rdr2 or gta6.
+        // (Not `game`: that is the folder every command takes.)
+        #[arg(value_name = "GAME")]
+        only: Option<String>,
+        /// Print the page docs/formats.md.
+        #[arg(long)]
+        markdown: bool,
     },
     /// Show OpenRAGE's licence, its credits and the licences of all third-party crates it contains.
     Licenses {

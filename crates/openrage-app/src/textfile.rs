@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use rage_core::game::Game;
 
 use crate::gta4::TextForm;
 use crate::texttable::{self, Kind};
@@ -22,6 +23,23 @@ impl TextFile {
     pub fn of(name: &str, forms: bool) -> Option<Self> {
         let form = || TextForm::of(name).filter(|_| forms).map(Self::Form);
         Kind::of(name).map(Self::Table).or_else(form)
+    }
+
+    /// The kind of the file called `name` in `game`: only of files that game has. Red Dead Redemption 2's text
+    /// tables are read as the files they are outside an archive.
+    pub fn in_game(game: Game, name: &str) -> Option<Self> {
+        if game == Game::Rdr2 {
+            return texttable::is_rdr2_text_table(name).then_some(Self::Table(Kind::Yldb));
+        }
+        let found = match game {
+            Game::Gta4 => Self::of(name, true).filter(|f| !matches!(f, Self::Form(form) if form.is_gta5())),
+            Game::Gta5(_) => Self::of(name, true).filter(|f| !matches!(f, Self::Form(form) if !form.is_gta5())),
+            Game::Rdr2 | Game::Gta6 => None,
+        };
+        found.filter(|f| match f {
+            Self::Table(kind) => (*kind == Kind::Gxt) == (game == Game::Gta4),
+            Self::Form(_) => true,
+        })
     }
 
     /// What such a file is called, for messages and file dialogs.

@@ -204,6 +204,29 @@ pub(super) fn gta4_text_form(
     table_text_preview(form.name(), converted)
 }
 
+/// A GTA IV effect list as text, if it is one of those that are read. It is not edited in the window.
+pub(super) fn gta4_effects(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> Option<(Meta, String)> {
+    let form = openrage_app::gta4::TextForm::Effects;
+    let (mut text, count) = form.to_text(None, &a.read(i).ok()?).ok()?;
+    let mut meta = vec![kv("Format", form.name()), kv("Entries", count)];
+    if cut_long_text(&mut text) {
+        meta.push(note("Showing the start."));
+    }
+    Some((meta, text))
+}
+
+/// The facts of a Scaleform movie or a video.
+pub(super) fn media_rows(name: &str, data: &[u8]) -> Option<Meta> {
+    let rows = openrage_app::media::is_media(name).then(|| openrage_app::media::rows(data).ok())??;
+    Some(rows.into_iter().filter(|(_, v)| !v.is_empty()).collect())
+}
+
+/// Red Dead Redemption 2's metadata in a file without an extension, told by how it starts.
+pub(super) fn unnamed_metadata(name: &str, data: &[u8]) -> Option<openrage_app::metadata::Xml> {
+    let unnamed = openrage_app::formats::extension(name).is_empty() && data.starts_with(b"PSIN");
+    unnamed.then(|| openrage_app::metadata::from_bytes_rdr2(data).ok())?
+}
+
 /// A GTA IV script's facts and the strings it uses.
 pub(super) fn gta4_sco(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let mut meta = Meta::new();
