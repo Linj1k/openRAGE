@@ -70,7 +70,7 @@ pub enum Conversion {
 /// The kinds of files that have a converter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A texture or particle dictionary, or a loose `.dds`.
+    /// A texture or particle dictionary, a loose `.dds`, or the picture of a clip recorded in GTA IV.
     Textures,
     Metadata,
     Model,
@@ -84,7 +84,7 @@ impl Kind {
     /// The kind of the file called `name`, if it has a converter.
     pub fn of(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
-        if [".ytd", ".wtd", ".#td", ".ypt", ".dds"].iter().any(|ext| lower.ends_with(ext)) {
+        if [".ytd", ".wtd", ".#td", ".ypt", ".dds", ".tag"].iter().any(|ext| lower.ends_with(ext)) {
             Some(Self::Textures)
         } else if crate::metadata::is_metadata(&lower) {
             Some(Self::Metadata)
@@ -178,7 +178,7 @@ pub struct Source {
 }
 
 impl Source {
-    fn resolve(&self, vpath: &str) -> Result<Node> {
+    pub(crate) fn resolve(&self, vpath: &str) -> Result<Node> {
         Ok(if self.overlay {
             rage_mods::resolve(&self.game_dir, vpath, self.keys.clone())?.0
         } else {

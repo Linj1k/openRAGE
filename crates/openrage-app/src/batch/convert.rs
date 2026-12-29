@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_resource::Resource;
-use rage_rpf::vfs::{self, Node};
+use rage_rpf::vfs::Node;
 
 use super::files::free_path;
 use super::{Conversion, Game, Source, TextureFormat};
@@ -169,6 +169,9 @@ fn convert_textures(ctx: &Context, format: TextureFormat, path: &Path, vpath: &s
     if has_extension(path, "dds") {
         return convert_dds(format, path).map(|()| Vec::new());
     }
+    if has_extension(path, "tag") {
+        return convert_thumbnail(format, path).map(|()| Vec::new());
+    }
     let dict = load_dictionary(ctx, path, vpath)?;
     fs::remove_file(path)?;
     let folder = free_path(path.with_extension(""));
@@ -186,6 +189,17 @@ fn convert_dds(format: TextureFormat, path: &Path) -> Result<()> {
     let png = png_of(&texture).map_err(anyhow::Error::msg)?;
     let target = free_path(path.with_extension("png"));
     fs::write(&target, png).with_context(|| format!("writing {}", target.display()))?;
+    Ok(fs::remove_file(path)?)
+}
+
+/// The picture of a clip recorded in GTA IV becomes a `.png`; it has no DDS form and stays as it is then.
+fn convert_thumbnail(format: TextureFormat, path: &Path) -> Result<()> {
+    if format == TextureFormat::Dds {
+        return Ok(());
+    }
+    let picture = crate::pictures::decode("clip.tag", &fs::read(path)?)?;
+    let target = free_path(path.with_extension("png"));
+    fs::write(&target, rage_formats::png(picture.width, picture.height, &picture.rgba)?)?;
     Ok(fs::remove_file(path)?)
 }
 
@@ -254,11 +268,10 @@ fn png_of(t: &Texture) -> Result<Vec<u8>, String> {
 }
 
 /// Writes one texture into `folder`; the error names the texture.
-fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
-    let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
+pub(super) fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
     let (ext, data) = match format {
         TextureFormat::Dds => ("dds", rage_formats::dds::to_dds(t)),
         TextureFormat::Png => ("png", png_of(t)?),
     };
-    fs::write(folder.join(name).with_extension(ext), data).map_err(|e| format!("{}: {e}", t.name))
+    fs::write(folder.join(crate::textures::export_name(&t.name, ext)), data).map_err(|e| format!("{}: {e}", t.name))
 }

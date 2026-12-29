@@ -92,3 +92,20 @@ fn a_texture_of_an_opened_dictionary_exports_to_png_and_dds() {
         }
     });
 }
+
+#[test]
+fn only_files_of_gta4_and_gta5_are_exported_to_openformats() {
+    for other in ["RDR2", "GTA VI"] {
+        crate::navigate::set_game_label(other);
+        for (name, kind) in [("a.ydr", ItemKind::Resource), ("a.ytd", ItemKind::Resource), ("a.awc", ItemKind::File)] {
+            assert!(!exports(name, kind).contains(&Export::OpenFormats), "{other}: {name}");
+        }
+        assert!(!crate::navigate::file_row(&item("a.ydr", ItemKind::Resource)).can_import_openformats, "{other}");
+    }
+    for (game, name) in [("GTA IV", "a.wdr"), ("GTA V", "a.ydr")] {
+        crate::navigate::set_game_label(game);
+        assert!(exports(name, ItemKind::Resource).contains(&Export::OpenFormats), "{game}");
+        assert!(crate::navigate::file_row(&item(name, ItemKind::Resource)).can_import_openformats, "{game}");
+    }
+    crate::navigate::set_game_label("GTA V");
+}
