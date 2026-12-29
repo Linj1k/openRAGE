@@ -16,6 +16,7 @@ mod dashboard;
 mod files;
 mod inventory;
 mod photo;
+mod plates;
 mod texture_preview;
 mod vehicle;
 

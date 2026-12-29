@@ -389,6 +389,19 @@ impl Shader {
         self.textures.iter().find(|t| !is_detail(t) && !secondary(t)).map(String::as_str)
     }
 
+    /// The primary normal map, including the dedicated license-plate sampler.
+    pub fn normal_texture(&self) -> Option<&str> {
+        const PLATE_BG_BUMP: u32 = 0x65df_0bce;
+        self.sampler(param::BUMP_TEX)
+            .or_else(|| self.sampler(param::BUMP_SAMPLER))
+            .or_else(|| self.sampler(PLATE_BG_BUMP))
+    }
+
+    /// The primary specular map.
+    pub fn specular_texture(&self) -> Option<&str> {
+        self.sampler(param::SPECULAR_TEX).or_else(|| self.sampler(param::SPEC_SAMPLER))
+    }
+
     /// A second colour layer drawn over the base colour with its alpha, on
     /// the second UV set (vehicle liveries and signs: `DiffuseTex2`), or the
     /// second layer of GTA VI's layered shaders, on the first.

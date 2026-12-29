@@ -4,7 +4,7 @@
 //! with alpha cut-out, blended vehicle glass, and simple headlight shading. Fast enough for
 //! interactive previews of game models (tens of thousands of triangles).
 
-use rage_formats::drawable::{MaskDecal, param};
+use rage_formats::drawable::MaskDecal;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
@@ -200,8 +200,8 @@ impl Decoder<'_> {
             base: self.decode(d, s.base_texture(), opaque),
             overlay: self.decode(d, s.overlay_texture(), false),
             detail: self.decode(d, s.ground_texture(), false),
-            normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
-            specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
+            normal: self.decode(d, s.normal_texture(), false),
+            specular: self.decode(d, s.specular_texture(), false),
             ..Slots::default()
         }
     }
@@ -481,6 +481,7 @@ struct Projector {
     right: V3,
     up: V3,
     focal: f32,
+    key: V3,
     w: usize,
     h: usize,
 }
@@ -544,6 +545,9 @@ struct MeshShade<'a> {
     tint: [f32; 4],
     img: Option<Sampler<'a>>,
     overlay: Option<Sampler<'a>>,
+    normal: Option<Sampler<'a>>,
+    specular: Option<Sampler<'a>>,
+    paint: bool,
     /// Dirt: how much of each channel of `img` is its opacity.
     dirt: Option<[f32; 3]>,
     glass: bool,
@@ -565,6 +569,7 @@ struct Tri {
     inv_z: [f32; 3],
     area: f32,
     face_n: V3,
+    tangent_basis: Option<[V3; 2]>,
     /// Pixel box: x0, x1, y0, y1 (inclusive).
     bounds: [usize; 4],
 }
@@ -631,21 +636,77 @@ impl MeshShade<'_> {
         ])
     }
 
+    fn surface_normal(&self, tri: &Tri, q: [f32; 3], uv: (f32, f32)) -> V3 {
+        let n = self.normal_at(tri, q);
+        let (Some((image, pixels)), Some([tangent, bitangent])) = (self.normal, tri.tangent_basis) else {
+            return n;
+        };
+        let [red, green, ..] = image.sample(pixels, uv.0, uv.1);
+        let x = f32::from(red) / 127.5 - 1.0;
+        let y = f32::from(green) / 127.5 - 1.0;
+        let xy = x * x + y * y;
+        if xy <= 0.0004 {
+            return n;
+        }
+        let project = |v: V3| norm(std::array::from_fn(|i| v[i] - n[i] * dot(n, v)));
+        let t = project(tangent);
+        let b = project(bitangent);
+        let z = (1.0 - xy).max(0.05).sqrt();
+        norm(std::array::from_fn(|i| n[i] * z + t[i] * x + b[i] * y))
+    }
+
+    fn highlight(&self, normal: V3, eye: V3, key: V3, uv: (f32, f32)) -> [f32; 3] {
+        let shine = self.specular.map(|(image, pixels)| image.sample(pixels, uv.0, uv.1));
+        if shine.is_none() && !self.paint && !self.glass {
+            return [0.0; 3];
+        }
+        let n = if dot(normal, eye) < 0.0 { normal.map(|v| -v) } else { normal };
+        let half = norm(std::array::from_fn(|i| eye[i] + key[i]));
+        let incidence = dot(n, eye).clamp(0.0, 1.0);
+        let facing = dot(n, key).max(0.0);
+        let [r, g, b, gloss] = shine.unwrap_or([0; 4]).map(|v| f32::from(v) / 255.0);
+        let exponent = 16.0 + gloss * 100.0;
+        let highlight = dot(n, half).max(0.0).powf(exponent) * facing * 0.55;
+        let rim = (1.0 - incidence).powi(5);
+        let studio = if self.paint || self.glass {
+            // A broad studio highlight and grazing reflection for glossy surfaces.
+            let gloss = if self.glass { 0.08 } else { 0.18 };
+            dot(n, half).max(0.0).powi(24) * gloss + rim * 0.10
+        } else {
+            0.0
+        };
+        std::array::from_fn(|i| [r, g, b][i] * highlight + [0.84, 0.92, 1.0][i] * studio)
+    }
+
     /// The pixel colour at perspective-correct weights `q`; `None` when it is cut out.
     #[inline]
-    fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<([u8; 4], [f32; 3])> {
+    fn shade(&self, tri: &Tri, q: [f32; 3], camera: &Projector) -> Option<([u8; 4], [f32; 3])> {
         let mut base = self.base_color(tri.idx, q)?;
         if let Some(img) = self.overlay {
             self.blend_overlay(img, tri.idx, q, &mut base);
         }
-        let n = self.normal_at(tri, q);
+        let uv = if self.normal.is_some() || self.specular.is_some() {
+            lerp_uv(&self.mesh.uvs, tri.idx, q)
+        } else {
+            (0.0, 0.0)
+        };
+        let n = self.surface_normal(tri, q, uv);
+        let forward = camera.forward;
         // Headlight plus a little sky light; double-sided.
         let light = 0.25 + 0.65 * dot(n, forward).abs() + 0.1 * n[2].max(0.0);
         let emission = self.emission_at(tri, q, base);
         let lit = if self.dashboard {
             [base[0], base[1], base[2]]
         } else {
-            std::array::from_fn(|i| base[i] * light + emission[i])
+            let gloss = if self.specular.is_some() || self.paint || self.glass {
+                let [a, b, c] = tri.idx.map(|i| self.positions[i]);
+                let position = std::array::from_fn(|i| q[0] * a[i] + q[1] * b[i] + q[2] * c[i]);
+                let eye = norm(sub(camera.eye, position));
+                self.highlight(n, eye, camera.key, uv)
+            } else {
+                [0.0; 3]
+            };
+            std::array::from_fn(|i| base[i] * light + gloss[i] + emission[i])
         };
         let [r, g, b] = lit.map(|value| (value * 255.0).clamp(0.0, 255.0) as u8);
         let alpha = if let Some(opacity) = self.glass_opacity {
@@ -707,23 +768,24 @@ impl MeshShade<'_> {
             inv_z: [1.0 / pa.2, 1.0 / pb.2, 1.0 / pc.2],
             area,
             face_n,
+            tangent_basis: self.normal.and_then(|_| tangent_basis([a, b, c], &self.positions, &self.mesh.uvs)),
             bounds: [minx, maxx as usize, miny, maxy as usize],
         })
     }
 
     /// Rasterises one triangle into `target`.
     #[inline]
-    fn draw_triangle(&self, tri: &Tri, target: &mut Target, forward: V3) {
+    fn draw_triangle(&self, tri: &Tri, target: &mut Target, camera: &Projector) {
         let [minx, maxx, miny, maxy] = tri.bounds;
         for y in miny..=maxy {
             for x in minx..=maxx {
-                self.draw_pixel(tri, target, (x, y), forward);
+                self.draw_pixel(tri, target, (x, y), camera);
             }
         }
     }
 
     #[inline]
-    fn draw_pixel(&self, tri: &Tri, target: &mut Target, (x, y): (usize, usize), forward: V3) {
+    fn draw_pixel(&self, tri: &Tri, target: &mut Target, (x, y): (usize, usize), camera: &Projector) {
         let [pa, pb, pc] = tri.pts;
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
         let w0 = ((pb.0 - px) * (pc.1 - py) - (pb.1 - py) * (pc.0 - px)) / tri.area;
@@ -754,7 +816,7 @@ impl MeshShade<'_> {
         }
         // Perspective-correct weights.
         let q = [w0 * iza * z, w1 * izb * z, w2 * izc * z];
-        let Some((rgba, emission)) = self.shade(tri, q, forward) else { return };
+        let Some((rgba, emission)) = self.shade(tri, q, camera) else { return };
         let pixel = &mut target.color.as_chunks_mut::<4>().0[di];
         if self.glass {
             blend_over(pixel, rgba);
@@ -810,6 +872,14 @@ fn mesh_shade<'a>(
     };
     let overlay =
         materials.overlay_image(part.drawable, mesh.shader).filter(|_| mesh.uvs1.len() == mesh.positions.len());
+    let has_uv = mesh.uvs.len() == mesh.positions.len();
+    let [normal, specular] = if has_uv && !materials.terrain(part.drawable, mesh.shader) {
+        let pictures = materials.pictures(part.drawable, mesh.shader);
+        [pictures[2], pictures[3]].map(|image| image.and_then(|image| Some((&**image, image.rgba()?))))
+    } else {
+        [None, None]
+    };
+    let paint = shader.is_some_and(|s| rage_formats::shaders::is_paint(s.name_hash));
     let deform = Deform { part, mesh, placement: &placement, skin };
     let positions: Vec<[f32; 3]> =
         mesh.positions.iter().enumerate().map(|(i, p)| deform.vertex(i, *p, false)).collect();
@@ -820,12 +890,15 @@ fn mesh_shade<'a>(
         tint,
         img,
         overlay,
+        normal,
+        specular,
+        paint,
         dirt,
         glass,
         glass_opacity,
         lights,
         dashboard,
-        has_uv: mesh.uvs.len() == mesh.positions.len(),
+        has_uv,
         has_n: mesh.normals.len() == mesh.positions.len(),
         positions,
         normals,
@@ -845,6 +918,22 @@ fn blend_over(dst: &mut [u8; 4], src: [u8; 4]) {
         dst[k] = ((u32::from(src[k]) * source + u32::from(dst[k]) * behind + sum / 2) / sum) as u8;
     }
     dst[3] = ((sum + 127) / 255) as u8;
+}
+
+/// Directions in scene space for the triangle's U and V axes.
+fn tangent_basis([a, b, c]: [usize; 3], positions: &[V3], uv: &[[f32; 2]]) -> Option<[V3; 2]> {
+    let dp = [sub(positions[b], positions[a]), sub(positions[c], positions[a])];
+    let [u0, v0] = uv[a];
+    let [u1, v1] = uv[b];
+    let [u2, v2] = uv[c];
+    let [u, v] = [[u1 - u0, v1 - v0], [u2 - u0, v2 - v0]];
+    let det = u[0] * v[1] - u[1] * v[0];
+    if !det.is_finite() || det.abs() < 1e-10 {
+        return None;
+    }
+    let tangent = std::array::from_fn(|i| (dp[0][i] * v[1] - dp[1][i] * u[1]) / det);
+    let bitangent = std::array::from_fn(|i| (dp[1][i] * u[0] - dp[0][i] * v[0]) / det);
+    (dot(tangent, tangent) > 1e-12 && dot(bitangent, bitangent) > 1e-12).then_some([tangent, bitangent])
 }
 
 /// A mesh of the shown parts as it stands in the scene (placed and posed).
@@ -908,7 +997,8 @@ pub fn render_scene_with_effects(
     // Fit the field of view to the shorter side so tall previews do not crop.
     let focal = (w.min(h) as f32 / 2.0) / (fov / 2.0).tan();
     let near = distance * 0.01;
-    let cam = Projector { eye, forward, right, up, focal, w, h };
+    let key = norm(std::array::from_fn(|i| -0.75 * forward[i] - 0.45 * right[i] + 0.6 * up[i]));
+    let cam = Projector { eye, forward, right, up, focal, key, w, h };
 
     let mut glass_meshes = Vec::new();
     let mut glass_triangles = Vec::new();
@@ -922,7 +1012,7 @@ pub fn render_scene_with_effects(
                             let depth = tri.pts[0].2 + tri.pts[1].2 + tri.pts[2].2;
                             glass_triangles.push((depth, glass_meshes.len(), tri));
                         } else {
-                            shade.draw_triangle(&tri, &mut target, forward);
+                            shade.draw_triangle(&tri, &mut target, &cam);
                         }
                     }
                 }
@@ -936,7 +1026,7 @@ pub fn render_scene_with_effects(
     // writing depth. Interior surfaces and farther panes remain visible.
     glass_triangles.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
     for (_, index, tri) in glass_triangles {
-        glass_meshes[index].draw_triangle(&tri, &mut target, forward);
+        glass_meshes[index].draw_triangle(&tri, &mut target, &cam);
     }
     if let Some(emission) = target.emission {
         bloom::apply(&mut target.color, emission, w, h, glow);

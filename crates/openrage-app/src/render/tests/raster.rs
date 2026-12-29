@@ -201,7 +201,8 @@ fn vehicle_glass_preserves_alpha_and_shows_opaque_geometry_behind_it() {
 
     look.materials[1].visible = false;
     let bare_glass = pixel(&draw(&model, &look, &view()), W, 16, 16);
-    assert_eq!(bare_glass, [0, 0, LIT, 41]);
+    assert_eq!(bare_glass[3], 41);
+    assert!(bare_glass[2] >= LIT && bare_glass[0] < 16 && bare_glass[1] < 16);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use openrage_app::models::{LoadedModel, TextureOrigin};
-use rage_formats::{drawable::param, math, shaders, texture::Texture, ytd::TextureDictionary};
+use rage_formats::{math, shaders, texture::Texture, ytd::TextureDictionary};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -209,12 +209,11 @@ fn material_rows(model: &LoadedModel, path: &str, page: Page<'_>) -> (Vec<Value>
                 "cutout"
             },
             "base_texture": shader.base_texture(),
-            "base_texture_source": shader.base_texture().and_then(|name| {
-                let (_, found) = model.find_texture(&model.drawables[id].1, name)?;
-                Some(texture_source(Some(&model.origin(found)), path, id))
-            }),
-            "normal_texture": shader.sampler(param::BUMP_TEX).or_else(|| shader.sampler(param::BUMP_SAMPLER)),
-            "specular_texture": shader.sampler(param::SPECULAR_TEX).or_else(|| shader.sampler(param::SPEC_SAMPLER)),
+            "base_texture_source": material_source(model, path, id, shader.base_texture()),
+            "normal_texture": shader.normal_texture(),
+            "normal_texture_source": material_source(model, path, id, shader.normal_texture()),
+            "specular_texture": shader.specular_texture(),
+            "specular_texture_source": material_source(model, path, id, shader.specular_texture()),
             "overlay_texture": shader.overlay_texture(),
             "sampler_count": shader.samplers.len(),
             "samplers": shader.samplers.iter().take(32).map(|(hash, name)| {
@@ -224,6 +223,11 @@ fn material_rows(model: &LoadedModel, path: &str, page: Page<'_>) -> (Vec<Value>
             "textures": shader.textures.iter().take(32).collect::<Vec<_>>(),
         })
     })
+}
+
+fn material_source(model: &LoadedModel, path: &str, drawable_index: usize, texture: Option<&str>) -> Option<Value> {
+    let (_, found) = model.find_texture(&model.drawables[drawable_index].1, texture?)?;
+    Some(texture_source(Some(&model.origin(found)), path, drawable_index))
 }
 
 fn texture_source(origin: Option<&TextureOrigin>, path: &str, drawable_index: usize) -> Value {

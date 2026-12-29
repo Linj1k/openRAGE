@@ -9,7 +9,10 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{dashboard::Display, vehicle};
+use crate::{
+    dashboard::{self, Display},
+    plates, vehicle,
+};
 
 #[derive(Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -154,15 +157,27 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         pixels += u64::from(texture.width) * u64::from(texture.height);
         ensure!(pixels <= 96 * 1024 * 1024, "Texture dictionaries exceed the render pixel budget");
     }
-    let simulate_dashboard = dashboard_view || request.speed_kmh.is_some() || request.rpm.is_some();
-    let display = if simulate_dashboard {
-        let display = Display::find(&model, &model.default_visibility())
-            .context("This model has no supported digital display (script_rt_dials_race)")?;
-        display.apply_texture(&mut model, displayed_speed, rpm)?;
-        Some(display)
-    } else {
-        None
-    };
+    let fallback_plate_textures = plates::apply(&mut model);
+    let explicit_dashboard = dashboard_view || request.speed_kmh.is_some() || request.rpm.is_some();
+    let missing_dashboard = model.drawables.iter().any(|(_, drawable)| {
+        drawable.shaders.iter().any(|shader| {
+            shader.base_texture().is_some_and(|texture| texture.eq_ignore_ascii_case(dashboard::TEXTURE))
+                && model.find_texture(drawable, dashboard::TEXTURE).is_none()
+        })
+    });
+    let display =
+        match Display::find(&model, &model.default_visibility()).filter(|_| explicit_dashboard || missing_dashboard) {
+            Some(display) => match display.apply_texture(&mut model, displayed_speed, rpm) {
+                Ok(()) => Some(display),
+                Err(error) if explicit_dashboard => return Err(error),
+                Err(_) => None,
+            },
+            None if explicit_dashboard => {
+                anyhow::bail!("This model has no supported digital display (script_rt_dials_race)")
+            }
+            None => None,
+        };
+    let simulate_dashboard = display.is_some();
     let look = model.default_look();
     if let Some(option) = glass.filter(|option| option.texture.is_some()) {
         ensure!(
@@ -218,6 +233,7 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "light_bloom": light_bloom,
         "dashboard": simulate_dashboard.then_some(json!({"speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
         "texture_paths": texture_paths,
+        "fallback_plate_textures": fallback_plate_textures,
         "texture_parse_errors": texture_errors,
     }));
     response.content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));

@@ -286,3 +286,37 @@ fn neither_shadows_for_afar_nor_dirt_without_its_picture_are_drawn() {
     dirt.drawables[0].1.textures = None;
     assert_eq!(covered(&draw(&dirt, &dirt.default_look(), &view())), 0);
 }
+
+#[test]
+fn the_software_renderer_samples_the_bound_normal_map() {
+    let render_normals = |normal| {
+        let sh = shader(7, &[(param::DIFFUSE_TEX, "steel"), (param::BUMP_SAMPLER, "relief")]);
+        let model = model(
+            vec![quad()],
+            vec![sh],
+            vec![texture("steel", 1, 1, &[[100, 100, 100, 255]]), texture("relief", 1, 1, &[normal])],
+        );
+        pixel(&draw(&model, &model.default_look(), &view()), W, 16, 16)
+    };
+    let flat = render_normals([128, 128, 255, 255]);
+    let tilted = render_normals([255, 128, 128, 255]);
+    assert!(flat[0] > tilted[0], "flat {flat:?}, tilted {tilted:?}");
+    assert_eq!(tilted[3], 255);
+}
+
+#[test]
+fn the_software_renderer_samples_the_bound_specular_map() {
+    let render_specular = |map| {
+        let sh = shader(7, &[(param::DIFFUSE_TEX, "steel"), (param::SPEC_SAMPLER, "spec")]);
+        let model = model(
+            vec![quad()],
+            vec![sh],
+            vec![texture("steel", 1, 1, &[[96, 96, 96, 255]]), texture("spec", 1, 1, &[map])],
+        );
+        pixel(&draw(&model, &model.default_look(), &view()), W, 16, 16)
+    };
+    let black = render_specular([0, 0, 0, 0]);
+    let red = render_specular([255, 0, 0, 0]);
+    assert!(red[0] > black[0], "black {black:?}, red {red:?}");
+    assert_eq!(&red[1..], &black[1..]);
+}

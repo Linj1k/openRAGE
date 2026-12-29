@@ -83,7 +83,9 @@ Example MCP arguments for a square three-quarter rear shot.
 }
 ```
 
-These previews use the OpenRAGE software renderer. Vehicle glass shaders blend over the interior and lamp housings, including badges layers that reuse a glazing texture. Glass becomes more opaque at grazing angles. Reflections, refraction and other lighting effects can differ from GTA V.
+These previews use the OpenRAGE software renderer. The model's normal maps affect surface detail and specular maps control highlights when the material has compatible UVs. Glossy paint and glass use a simplified studio reflection. Vehicle glass shaders blend over the interior and lamp housings, including badges layers that reuse a glazing texture. Glass becomes more opaque at grazing angles. Reflections, refraction and other lighting effects can differ from GTA V.
+
+When a plate texture or its normal map is missing, the renderer uses an original preview plate labeled with the model name or a flat normal map. Photos report the generated maps as `fallback_plate_textures`; inventories still show which original references are absent. When the dashboard render target is missing, supported digital panels show the simulated parked values. Vehicles with their own plate textures keep those maps.
 
 ### Simulated vehicle states
 
