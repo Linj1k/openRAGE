@@ -139,7 +139,7 @@ fn files_with_a_converter_are_known_by_their_extension() {
     for name in ["a.ytd", "A.YTD", "x.wtd", "x.#td", "core.ypt", "Logo.DDS"] {
         assert_eq!(Kind::of(name), Some(Kind::Textures), "{name}");
     }
-    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt", "e.ynd"] {
+    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt", "e.ynd", "e.dat54.REL"] {
         assert_eq!(Kind::of(name), Some(Kind::Metadata), "{name}");
     }
     for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft", "f.ybn"] {

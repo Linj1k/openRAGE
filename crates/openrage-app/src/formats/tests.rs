@@ -176,7 +176,9 @@ fn texts_and_xml_are_what_the_converters_read_and_write() {
     );
     let model_xml = |game, name: &str| game == Game::Rdr2 && (obj::rdr2::is_model(name) || extension(name) == "ybn");
     let xml = |game, name: &str| {
-        let metadata = game != Game::Gta4 && metadata::is_metadata(name);
+        // (Audio data of the other games is laid out in another way.)
+        let read = is_gta5(game) || extension(name) != "rel";
+        let metadata = game != Game::Gta4 && read && metadata::is_metadata(name);
         let clips = (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ycd"
             || game == Game::Rdr2 && extension(name) == "yad";
         metadata || clips || model_xml(game, name) || text(game, name).is_some_and(is_xml)
@@ -211,7 +213,8 @@ fn every_import_is_taken_back() {
 }
 
 fn has_openformats(game: Game, name: &str) -> bool {
-    is_gta5(game) && (openformats::Kind::of_game_file(name).is_some() || audio::is_audio(name))
+    let model = openformats::Kind::of_game_file(name).is_some();
+    (is_gta5(game) && (model || audio::is_audio(name))) || (game == Game::Gta4 && model)
 }
 
 #[test]

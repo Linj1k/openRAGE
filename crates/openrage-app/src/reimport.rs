@@ -53,8 +53,7 @@ fn back_of(game: Game, vpath: &str, name: &str) -> Option<Back> {
     } else if has_extension(vpath, "ycd") || (game == Game::Rdr2 && has_extension(vpath, "yad")) {
         Some(Back::Clips)
     } else {
-        // (GTA IV has none; its cutscenes have an extension of GTA V's metadata.)
-        (game != Game::Gta4 && crate::metadata::is_metadata(vpath)).then_some(Back::Metadata)
+        crate::metadata::in_game(game, vpath).then_some(Back::Metadata)
     }
 }
 
@@ -211,6 +210,7 @@ mod tests {
         assert_eq!(back_of(GTA5, "a.rpf/hud.GFX", "hud.swf"), Some(Back::Movie));
         assert_eq!(back_of(GTA5, "a.rpf/nodes1.ynd", "nodes1.ynd.XML"), form(TextForm::PathsV));
         assert_eq!(back_of(GTA5, "a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
+        assert_eq!(back_of(GTA5, "a.rpf/x.dat54.rel", "x.dat54.rel.xml"), Some(Back::Metadata));
         assert_eq!(back_of(GTA5, "a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of(GTA5, "a.rpf/x.gxt2", "x.oxt"), table(Kind::Gxt2));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yldb", "x.oxt"), table(Kind::Yldb));
@@ -237,6 +237,8 @@ mod tests {
             (GTA5, "a.ypmd", "a.ypmd.xml"),
             (Game::Rdr2, "a.ynd", "a.ynd.xml"),
             (Game::Rdr2, "a.mrf", "a.mrf.xml"),
+            (Game::Rdr2, "a.dat54.rel", "a.dat54.rel.xml"),
+            (Game::Gta6, "a.dat54.rel", "a.dat54.rel.xml"),
         ] {
             assert_eq!(back_of(game, vpath, name), None, "{vpath} {name}");
         }

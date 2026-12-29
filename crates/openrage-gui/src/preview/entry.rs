@@ -119,7 +119,8 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
     let name = rpf.entry_name(i);
     let form = openrage_app::gta4::TextForm::of(&name).is_some_and(|f| f.is_rdr2());
-    let xml = form || openrage_app::metadata::is_metadata(&name) || openrage_app::formats::extension(&name) == "yad";
+    let xml =
+        form || openrage_app::metadata::in_game(Game::Rdr2, &name) || openrage_app::formats::extension(&name) == "yad";
     e.ext_id != 0 && xml && e.size() <= 64 << 20
 }
 
@@ -297,7 +298,7 @@ pub(super) fn rpf9_metadata(
     i: usize,
     e: &rage_rpf::rpf9::Entry,
 ) -> Option<openrage_app::metadata::Xml> {
-    if openrage_app::metadata::is_metadata(&rpf.entry_name(e)) && e.size <= 64 << 20 {
+    if openrage_app::metadata::in_game(Game::Gta6, &rpf.entry_name(e)) && e.size <= 64 << 20 {
         return openrage_app::metadata::from_rpf9(rpf, i).ok();
     }
     None

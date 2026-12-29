@@ -82,6 +82,15 @@ fn some_extensions_are_text_only_in_gta_four() {
 }
 
 #[test]
+fn audio_data_has_xml_only_in_gta_five() {
+    let rel = item("sounds.dat54.rel", ItemKind::File);
+    set_game_label("GTA V Enhanced");
+    assert!(is_meta_file(&rel));
+    set_game_label("RDR2");
+    assert!(!is_meta_file(&rel));
+}
+
+#[test]
 fn metadata_files_are_files_resources_and_peds_that_are_not_removed() {
     assert!(is_meta_file(&item("a.ymap", ItemKind::Resource)));
     assert!(is_meta_file(&item("a.ymt", ItemKind::Ped)));

@@ -123,7 +123,7 @@ pub(crate) enum Command {
         /// Instead of archives, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio"])]
         animations: bool,
-        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) to XML.
+        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso, .rel) to XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations"])]
         meta: bool,
         /// Instead of archives, convert every text table (.gxt2, .nametable) to text and back,
@@ -160,7 +160,7 @@ pub(crate) enum Command {
         /// With --animations: write every GTA V .ycd anew from its XML, as it is and with every
         /// animation stored anew, and check that it reads back the same; GTA IV: every .wad.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
-        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
+        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
         /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
         /// every value of the metadata files would be written the way it is stored.
@@ -201,7 +201,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
-    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) or clip dictionary (.ycd)
+    /// Write a GTA V metadata or audio data file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) or clip dictionary (.ycd)
     /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
     /// original file describes can be used; fields left out of the XML become zero. Of a clip
     /// dictionary, the frames of animations and the timing of clips can change.
@@ -474,7 +474,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), or GTA V path nodes (.ynd) or a navigation mesh (.ynv), or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl), audio configuration (.dat11 to .dat16) or control map (default0.cfg), or GTA V path nodes (.ynd) or a navigation mesh (.ynv), or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,

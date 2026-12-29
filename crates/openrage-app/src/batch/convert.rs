@@ -305,6 +305,7 @@ fn load_xml(ctx: &Context, path: &Path, vpath: &str) -> Result<Xml> {
     match ctx.game {
         Game::Gta6 => metadata::load(&ctx.source.game_dir, ctx.source.keys.clone(), vpath),
         game => {
+            crate::audiodata::register_names(&ctx.source.game_dir, ctx.source.keys.clone(), vpath);
             let (data, name) = (fs::read(path)?, name_of(path));
             // GTA V's path nodes and navigation meshes have an XML form that is no metadata.
             match TextFile::in_game(game, &name) {
