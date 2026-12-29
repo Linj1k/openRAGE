@@ -1,5 +1,5 @@
 //! "Import XML…" and "Import text…" of a file's context menu: the way back of "Export to XML…" and
-//! "Export to text…" ([`crate::exports`]).
+//! "Export to text…" ([`crate::exports`]), which leaves out what says the same as the file.
 
 use anyhow::Context;
 use openrage_app::metadata::Original;
@@ -14,28 +14,22 @@ pub(crate) enum ImportAs {
     Text,
 }
 
-impl ImportAs {
-    /// The value of the row's `import-as`, which titles the menu entry.
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            Self::Xml => "xml",
-            Self::Text => "text",
-        }
+/// How a file of the list is edited with an export in `format`; `None` for one that is replaced with it instead
+/// ([`crate::callbacks`]). The list goes by the name alone; whether this very file can be written is found out when
+/// it is read.
+pub(crate) fn of(item: &Item, format: Format) -> Option<ImportAs> {
+    if !file_types::imports(item).contains(&format) {
+        return None;
     }
-}
-
-/// What a file of the list can be imported from. The list goes by the name alone; whether this very file can be
-/// written is found out when it is read.
-pub(crate) fn of(listing: &Listing, item: &Item) -> Option<ImportAs> {
-    use exports::Export;
-    let exports = exports::of(listing, item);
-    // The app state is borrowed while rows are made, so the game is told by its label.
-    let metadata = ["GTA V", "GTA V Enhanced", "RDR2"].contains(&game_label().as_str());
-    if exports.contains(&Export::Xml) && metadata {
-        return Some(ImportAs::Xml);
+    let text = text_file(&item.name).is_some();
+    match format {
+        Format::Text => text.then_some(ImportAs::Text),
+        // A model has its own window for that, and GTA VI's files are changed beside its archives.
+        Format::Xml if text => Some(ImportAs::Xml),
+        Format::Xml if openrage_app::obj::replace::can_replace(&item.name) => None,
+        Format::Xml => (file_types::open_game() != Some(Game::Gta6)).then_some(ImportAs::Xml),
+        _ => None,
     }
-    let text = exports.contains(&Export::Text) && text_file(&item.name).is_some_and(TextFile::can_import);
-    text.then_some(ImportAs::Text)
 }
 
 /// A file as it is now, with the way to put new content into it.
@@ -48,8 +42,10 @@ impl Target {
     /// Reads the file, and refuses one that cannot be written before anyone picks a file for it.
     fn read(ui: &AppWindow, vpath: &str, how: ImportAs) -> anyhow::Result<Self> {
         match how {
-            // GTA V's path nodes and navigation meshes: XML too, but no metadata.
-            ImportAs::Xml if let Some(kind) = text_file(vpath) => Ok(Self::Text(kind, read_file(ui, vpath)?)),
+            // Path nodes, navigation meshes, records and the like: XML too, but no metadata.
+            ImportAs::Xml if let Some(kind) = text_file(vpath) => {
+                Ok(Self::Text(kind, read_text_original(ui, kind, vpath)?))
+            }
             ImportAs::Xml => {
                 let original = read_metadata(vpath)?;
                 anyhow::ensure!(original.is_writable(), "files of this kind can be read but not written yet");
@@ -94,9 +90,9 @@ pub(crate) fn import(ui: &AppWindow, vpath: String, how: ImportAs) {
         Err(e) => return show_error(ui, format!("Cannot import into {name}: {e:#}")),
     };
     let weak = ui.as_weak();
+    let title = text_with("Import into {}", &name);
     std::thread::spawn(move || {
         let (kind, ext) = target.filter();
-        let title = format!("Import into {name}");
         let Some(file) = rfd::FileDialog::new().set_title(title).add_filter(kind, &[ext]).pick_file() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| import_file(&ui, vpath, how, file));
     });

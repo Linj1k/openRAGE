@@ -142,7 +142,7 @@ static MOD_LIBRARY: Kind = kind("ASI mod", Category::Script, "A mod with code th
 static LICENCE: Kind = kind("Launcher licence", Category::Other, "What the launcher checks the game's title with");
 static INSTALLER: Kind = kind("Steam install script", Category::Settings, "What Steam sets up when it installs");
 static CACHE: Kind = kind("Cache", Category::Data, "Data the game or a program makes again when it is missing");
-static DISK_IMAGE: Kind = kind("Console disk image", Category::Archive, "An image of a console's system software");
+static DISK_IMAGE: Kind = kind("Console disk image", Category::Other, "An image of a console's system software");
 static RESOURCE_INDEX: Kind = kind("App resource index", Category::Data, "Names and pictures of a Windows app");
 static MANUAL: Kind = kind("PDF document", Category::Text, "A document such as the manual");
 static OPEN_AUDIO: Kind = kind(
@@ -485,7 +485,7 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["config"], &SETTINGS).text(),
     row(GTA4.and(GTA5).and(RDR2), &["vdf"], &INSTALLER).text(),
     row(ALL, &["lua", "cs"], &SCRIPT_SOURCE).text(),
-    row(ALL, &["exe"], &PROGRAM).shown(Preview::Picture).limit("Its icon is shown; program code is never changed."),
+    row(ALL, &["exe"], &PROGRAM).shown(Preview::Picture).limit("Its icon, if it has one, is shown; program code is never changed."),
     row(ALL, &["dll"], &LIBRARY).limit(CODE),
     row(ALL, &["asi"], &MOD_LIBRARY).limit(CODE),
     row(GTA4, &["pdf"], &MANUAL).limit(ORDINARY),
