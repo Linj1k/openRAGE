@@ -76,13 +76,13 @@ fn a_model_with_an_empty_slot_list_has_no_slots() {
 #[test]
 fn a_variation_names_its_livery_and_that_its_picture_and_colours() {
     let coat = |livery: &str| {
-        format!("<Item><hash_E0E9752E><Item/></hash_E0E9752E><hash_B8163A30 value=\"{livery}\"/></Item>")
+        format!("<Item><hash_E0E9752E><Item/></hash_E0E9752E><hash_B8163A30>{livery}</hash_B8163A30></Item>")
     };
     let rows = "<Item><hash_EAD733FC value=\"5\"/></Item><Item><hash_EAD733FC value=\"99\"/></Item>";
     let livery = format!(
         "<Item><hash_4F09E17E>hash_0000002A</hash_4F09E17E><hash_7B05D3E5>signs</hash_7B05D3E5><hash_F0A1F490>{rows}</hash_F0A1F490></Item>"
     );
-    let coats = [coat("0"), coat("-1"), coat("7")].concat();
+    let coats = [coat("0"), coat(""), coat("7")].concat();
     let xml = format!(
         "<R><Item><modelName>a</modelName><hash_99C68B00>{coats}</hash_99C68B00><liveries>{livery}</liveries></Item></R>"
     );

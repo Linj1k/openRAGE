@@ -16,7 +16,9 @@ const STEEL: [u8; 4] = [122, 120, 118, 255];
 pub(super) fn apply(drawables: &mut [(String, Drawable)], external: &mut Vec<(String, TextureDictionary)>) {
     let mut made: Vec<Texture> = Vec::new();
     for (_, d) in drawables {
-        let weapon = |s: &Shader| s.sampler(param::ALBEDO_PALETTE_TEX).is_some();
+        // Dropped weapons are blank as well but have no palette.
+        let blank = |s: &Shader| s.base_texture().is_some_and(|t| t.eq_ignore_ascii_case(BLANK));
+        let weapon = |s: &Shader| blank(s) || s.sampler(param::ALBEDO_PALETTE_TEX).is_some();
         if !d.shaders.iter().any(weapon) {
             continue;
         }
@@ -25,7 +27,7 @@ pub(super) fn apply(drawables: &mut [(String, Drawable)], external: &mut Vec<(St
             let Some(base) = d.shaders[i].base_texture().filter(|_| weapon(&d.shaders[i])).map(str::to_owned) else {
                 continue;
             };
-            if base.eq_ignore_ascii_case(BLANK) {
+            if blank(&d.shaders[i]) {
                 for mesh in d.meshes.iter_mut().filter(|m| usize::from(m.shader) == i) {
                     mesh.tints.resize(mesh.positions.len(), [255; 4]);
                     for (tint, steel) in mesh.tints.iter_mut().flat_map(|t| t.iter_mut().zip(STEEL)) {

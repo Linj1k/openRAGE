@@ -98,8 +98,9 @@ fn read_vehicle(model: Node) -> Option<(String, Vehicle)> {
         .filter_map(|coat| {
             let slots = items(Some(child(coat, "hash_E0E9752E")?));
             let slots = slots.map(|s| VehicleSlot { paint: row(s, "hash_A2039C71"), worn: row(s, "hash_41F13680") });
-            let livery = number(coat, "hash_B8163A30").and_then(|n| usize::try_from(n).ok());
-            Some(Coat { slots: slots.collect(), livery: livery.filter(|l| *l < liveries.len()) })
+            // A list of numbers, with one or none in it.
+            let livery = child(coat, "hash_B8163A30").and_then(|n| n.text()?.split_whitespace().next()?.parse().ok());
+            Some(Coat { slots: slots.collect(), livery: livery.filter(|l: &usize| *l < liveries.len()) })
         })
         .collect();
     (!coats.is_empty()).then_some((name, Vehicle { coats, liveries }))

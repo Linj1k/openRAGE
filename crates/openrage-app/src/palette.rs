@@ -65,7 +65,7 @@ pub fn bake_vehicle(control: &[u8], palette: &[u8], width: usize, height: usize,
 }
 
 /// A dictionary of textures made here (not read from a file).
-fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
+pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
     TextureDictionary {
         textures,
         errors: Vec::new(),

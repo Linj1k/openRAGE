@@ -2256,13 +2256,15 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     // The rest from shared dictionaries elsewhere, through the texture index.
     if let Some(game) = crate::rdr2::game_folder(rpf.path()) {
         let index = crate::rdr2::texture_index(&game).filter(|_| lower.ends_with(".ydd"));
+        let mut replaced = Vec::new();
         if let Some(index) = &index {
             let outfits = crate::metaped::index_if_built(&game);
-            loose::use_variants(&mut drawables, &external, index, outfits.as_deref());
+            replaced = loose::use_variants(&mut drawables, &external, index, outfits.as_deref());
         }
         rdr2_shared_textures(&game, &drawables, &mut external, 32);
         if lower.ends_with(".ydd") {
             loose::tint(&game, &mut drawables, &mut external, index.as_deref());
+            loose::keep_names(&mut drawables, &mut external, &replaced);
         }
         // Palette shaders: colours from the palettes (vehicles: their first variation).
         let open = rdr2_livery_folder(rpf, &full);
@@ -2277,12 +2279,14 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     Ok(model)
 }
 
-/// Opens the dictionaries of a vehicle's liveries, which are next to it.
+/// Opens the dictionaries of a vehicle's liveries, which are next to it; those only their hash is known of
+/// (`hash_0000002A`) are in the archive's folder of files without a name.
 fn rdr2_livery_folder(rpf: &Arc<rage_rpf::Rpf8>, full: &str) -> crate::palette::coats::Open {
     let rpf = Arc::clone(rpf);
     let folder = full.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
     Arc::new(move |name| {
-        let (_, files) = rpf.list_dir(&folder);
+        let (folder, name) = name.strip_prefix("hash_").map_or((folder.as_str(), name), |hash| ("hash", hash));
+        let (_, files) = rpf.list_dir(folder);
         let file = format!("{name}.ytd");
         let named = |k: &usize| rpf.entry_name(*k).rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(&file));
         let entry = files.into_iter().find(named)?;

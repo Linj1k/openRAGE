@@ -4,9 +4,11 @@
 
 use super::{TintedPart, texture_stem, tint_parts, use_tinted};
 use crate::metaped::{Asset, AssetIndex, Look, most_frequent};
+use crate::palette::dictionary;
 use crate::rdr2::TextureIndex;
 use rage_core::hash::joaat;
 use rage_formats::drawable::Drawable;
+use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use std::path::Path;
 
@@ -43,13 +45,15 @@ pub(super) fn tint(
 }
 
 /// Parts name the first colour variant of their texture (`head_mr1_0086_c0_000_ab`), which the game does not always
-/// have, as outfits name another: those get the one most outfits have, else the first there is.
+/// have, as outfits name another: those get the one most outfits have, else the first there is. Returns what the file
+/// names and what is shown instead, for [`keep_names`].
 pub(super) fn use_variants(
     drawables: &mut [(String, Drawable)],
     external: &[(String, TextureDictionary)],
     index: &TextureIndex,
     outfits: Option<&AssetIndex>,
-) {
+) -> Vec<(String, String)> {
+    let mut replaced = Vec::new();
     for (part, d) in drawables {
         let has = |t: &TextureDictionary, name: &str| t.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
         for name in colours(d) {
@@ -66,8 +70,38 @@ pub(super) fn use_variants(
             let other = other.or_else(|| variant(name.to_ascii_lowercase().ends_with("9_ab")));
             if let Some(other) = other.or_else(|| variant(false)) {
                 use_tinted(d, &name, &other);
+                replaced.push((name, other));
             }
         }
+    }
+    replaced
+}
+
+/// Puts the name the file has for a texture before that of the variant shown (`<own>+<variant>`), as tinted textures
+/// have it: exports name materials after it.
+pub(super) fn keep_names(
+    drawables: &mut [(String, Drawable)],
+    external: &mut Vec<(String, TextureDictionary)>,
+    replaced: &[(String, String)],
+) {
+    let mut named: Vec<Texture> = Vec::new();
+    for (_, d) in drawables {
+        for shown in colours(d) {
+            let variant = shown.split('+').next().unwrap_or_default();
+            let Some((own, _)) = replaced.iter().find(|(_, other)| other.eq_ignore_ascii_case(variant)) else {
+                continue;
+            };
+            let is_it = |t: &&Texture| t.name.eq_ignore_ascii_case(&shown);
+            let Some(texture) = external.iter().flat_map(|(_, t)| &t.textures).find(is_it) else { continue };
+            let name = format!("{own}+{shown}");
+            if !named.iter().any(|t| t.name == name) {
+                named.push(Texture { name: name.clone(), ..texture.clone() });
+            }
+            use_tinted(d, &shown, &name);
+        }
+    }
+    if !named.is_empty() {
+        external.push(("colour variants".to_owned(), dictionary(named)));
     }
 }
 
@@ -113,6 +147,7 @@ fn kind(texture: &str) -> String {
 mod tests {
     use super::*;
     use rage_formats::drawable::{Shader, param};
+    use rage_formats::texture::{Dimension, Format};
 
     fn coloured(name: &str) -> Shader {
         Shader { samplers: vec![(param::DIFFUSE_TEX, name.to_owned())], ..Shader::default() }
@@ -155,8 +190,27 @@ mod tests {
         let outfits = AssetIndex::from_text(&text).unwrap();
         let shader = coloured("coat_c0_000_ab");
         let mut worn = [(String::new(), Drawable { shaders: vec![shader], ..Drawable::default() })];
-        use_variants(&mut worn, &[], &index, Some(&outfits));
+        let replaced = use_variants(&mut worn, &[], &index, Some(&outfits));
         assert_eq!(worn[0].1.shaders[0].base_texture(), Some("hat_c1_999_ab"), "what the outfits say goes first");
+        // Tinted, it still begins with the file's own name, which exports write.
+        use_tinted(&mut worn[0].1, "hat_c1_999_ab", "hat_c1_999_ab+1_2_3");
+        let tinted = Texture {
+            name: "hat_c1_999_ab+1_2_3".to_owned(),
+            width: 1,
+            height: 1,
+            depth: 1,
+            levels: 1,
+            format: Format::R8_UNORM,
+            dimension: Dimension::Texture2D,
+            usage: 0,
+            data: vec![7],
+        };
+        let mut external = vec![("baked".to_owned(), dictionary(vec![tinted]))];
+        keep_names(&mut worn, &mut external, &replaced);
+        let name = "coat_c0_000_ab+hat_c1_999_ab+1_2_3";
+        assert_eq!(worn[0].1.shaders[0].base_texture(), Some(name));
+        let copy = &external[1].1.textures[0];
+        assert_eq!((copy.name.as_str(), copy.data.as_slice()), (name, &[7][..]));
     }
 
     #[test]

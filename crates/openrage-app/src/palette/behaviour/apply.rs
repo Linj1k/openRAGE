@@ -219,6 +219,14 @@ fn a_weapons_wood_has_the_colours_of_its_palette_and_its_metal_is_steel() {
     assert_eq!(origin.number, 0, "exports find the file's own name");
 }
 
+#[test]
+fn a_dropped_weapons_metal_is_steel_without_a_palette() {
+    let d = drawable(vec![mesh_with_slots(&[0])], vec![shader(&[(param::DIFFUSE_TEX, "w_blank_ab")])], Vec::new());
+    let mut drawables = vec![("w_dis".to_owned(), d)];
+    apply(&HashMap::new(), "w_dis", &mut drawables, &mut Vec::new(), closed());
+    assert!(drawables[0].1.meshes[0].tints[0][0] < 160);
+}
+
 type Drawables = Vec<(String, Drawable)>;
 
 fn two_coats() -> (Coats, Drawables, Vec<(String, TextureDictionary)>) {
