@@ -82,7 +82,7 @@ Example MCP arguments for a square three-quarter rear shot.
 }
 ```
 
-These previews use the OpenRAGE software renderer. Materials such as glass, paint and lights can look different in GTA V, particularly when the mod uses shared textures outside the configured directory.
+These previews use the OpenRAGE software renderer. Vehicle glass shaders blend over the interior and lamp housings, including badges layers that reuse a glazing texture. Glass becomes more opaque at grazing angles. Reflections, refraction and other lighting effects can differ from GTA V.
 
 ## Scope
 

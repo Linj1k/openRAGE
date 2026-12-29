@@ -1320,7 +1320,7 @@ fn soft_frame(st: &State, posed: &Posed, camera: &Camera, (width, height): (u32,
     let soft = posed.soft_items(st);
     let rgba = render::render_scene(&soft, camera, sw, sh);
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, sw as u32, sh as u32);
-    slint::Image::from_rgba8_premultiplied(buffer)
+    slint::Image::from_rgba8(buffer)
 }
 
 /// Whether an actor is in the scene at `time`: its part of the clip there

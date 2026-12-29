@@ -1,7 +1,7 @@
 use super::support::*;
 use crate::models::LoadedModel;
 use crate::render::{Materials, SceneItem, fly_camera, render_scene};
-use rage_formats::math;
+use rage_formats::{drawable::param, math};
 
 #[test]
 fn a_triangle_covers_its_pixels_and_leaves_the_rest_transparent() {
@@ -182,4 +182,69 @@ fn a_part_attached_to_a_bone_follows_it_and_unweighted_vertices_stay() {
         SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: Some(&skin) };
     let unweighted = render_scene(&[item], &view(), 64, 64);
     assert_eq!(pixel(&unweighted, 64, 32, 32)[3], 255);
+}
+
+#[test]
+fn vehicle_glass_preserves_alpha_and_shows_opaque_geometry_behind_it() {
+    let glass = rage_core::hash::joaat("vehicle_vehglass");
+    let model = model(vec![triangle(0, -1.0), triangle(1, 0.0)], vec![shader(glass, &[]), shader(7, &[])], vec![]);
+    let mut look = model.default_look();
+    look.materials[0].tint = [0.0, 0.0, 1.0, 1.0];
+    look.materials[1].tint = [1.0, 0.0, 0.0, 1.0];
+
+    let through_glass = pixel(&draw(&model, &look, &view()), W, 16, 16);
+    assert!(through_glass[0] > 100 && through_glass[2] > 0);
+    assert_eq!(through_glass[3], 255);
+
+    look.materials[1].visible = false;
+    let bare_glass = pixel(&draw(&model, &look, &view()), W, 16, 16);
+    assert_eq!(bare_glass, [0, 0, LIT, 41]);
+}
+
+#[test]
+fn glass_layers_are_sorted_and_occluded_by_opaque_geometry() {
+    let front_shader = rage_core::hash::joaat("vehicle_vehglass");
+    let back_shader = rage_core::hash::joaat("vehicle_vehglass_inner");
+    let shaders = vec![shader(front_shader, &[]), shader(back_shader, &[]), shader(7, &[])];
+    let near = triangle(0, -1.0);
+    let far = triangle(1, 1.0);
+    let opaque = triangle(2, 0.0);
+    let mut images = Vec::new();
+    for meshes in [vec![near.clone(), far.clone(), opaque.clone()], vec![far, opaque, near]] {
+        let model = model(meshes, shaders.clone(), vec![]);
+        let mut look = model.default_look();
+        look.materials[0].tint = [0.0, 0.0, 1.0, 1.0];
+        look.materials[1].tint = [0.0, 1.0, 0.0, 1.0];
+        look.materials[2].tint = [1.0, 0.0, 0.0, 1.0];
+
+        let pixel_over_body = pixel(&draw(&model, &look, &view()), W, 16, 16);
+        assert_eq!(pixel_over_body[1], 0);
+        look.materials[2].visible = false;
+
+        let layered = draw(&model, &look, &view());
+        let [_, green, blue, alpha] = pixel(&layered, W, 16, 16);
+        assert!(blue > green && green > 0 && alpha > 41 && alpha < 255);
+        images.push(layered);
+    }
+    assert_eq!(images[0], images[1]);
+}
+
+#[test]
+fn a_badge_using_the_glass_map_blends_without_affecting_other_badges() {
+    let glass = rage_core::hash::joaat("vehicle_vehglass");
+    let badges = rage_core::hash::joaat("vehicle_badges");
+    let shaders = vec![
+        shader(glass, &[(param::DIFFUSE_SAMPLER, "glazing")]),
+        shader(badges, &[(param::DIFFUSE_SAMPLER, "GLAZING")]),
+        shader(badges, &[(param::DIFFUSE_SAMPLER, "badge")]),
+    ];
+    let model = model(vec![triangle(1, 0.0), triangle(2, 0.0)], shaders, vec![]);
+    let drawable = &model.drawables[0].1;
+    assert!(drawable.is_vehicle_glass_material(&drawable.shaders[1]));
+    assert!(!drawable.is_vehicle_glass_material(&drawable.shaders[2]));
+    // Isolate the glazing layer to verify it reaches the blending pass.
+    let mut model = model;
+    model.drawables[0].1.meshes.truncate(1);
+    let alpha = pixel(&draw(&model, &model.default_look(), &view()), W, 16, 16)[3];
+    assert!((1..255).contains(&alpha));
 }

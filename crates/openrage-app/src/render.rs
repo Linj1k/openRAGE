@@ -1,7 +1,7 @@
 //! A small software renderer for model previews (Slint has no 3D view).
 //!
 //! Perspective orbit camera, z-buffer, perspective-correct texture mapping
-//! with alpha cut-out, and simple headlight shading. Fast enough for
+//! with alpha cut-out, blended vehicle glass, and simple headlight shading. Fast enough for
 //! interactive previews of game models (tens of thousands of triangles).
 
 use rage_formats::drawable::{MaskDecal, param};
@@ -511,6 +511,7 @@ struct MeshShade<'a> {
     overlay: Option<Sampler<'a>>,
     /// Dirt: how much of each channel of `img` is its opacity.
     dirt: Option<[f32; 3]>,
+    glass: bool,
     has_uv: bool,
     has_n: bool,
     positions: Vec<[f32; 3]>,
@@ -541,7 +542,7 @@ impl MeshShade<'_> {
     /// The texture colour times the tint, `None` for an alpha cut-out pixel.
     #[inline]
     fn base_color(&self, idx: [usize; 3], q: [f32; 3]) -> Option<[f32; 4]> {
-        let mut base = [1.0f32; 4];
+        let mut base = [1.0, 1.0, 1.0, if self.glass { 0.0 } else { 1.0 }];
         if let (Some(img), true) = (self.img, self.has_uv) {
             let (u, v) = lerp_uv(&self.mesh.uvs, idx, q);
             let t = img.0.sample(img.1, u, v);
@@ -554,6 +555,8 @@ impl MeshShade<'_> {
                     return None;
                 }
                 base = [r, g, b, 1.0];
+            } else if self.glass {
+                base = [colour[0], colour[1], colour[2], f32::from(t[3]) / 255.0];
             } else if t[3] < 77 {
                 return None; // alpha cut-out
             } else {
@@ -592,7 +595,7 @@ impl MeshShade<'_> {
 
     /// The pixel colour at perspective-correct weights `q`; `None` when it is cut out.
     #[inline]
-    fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<[u8; 3]> {
+    fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<[u8; 4]> {
         let mut base = self.base_color(tri.idx, q)?;
         if let Some(img) = self.overlay {
             self.blend_overlay(img, tri.idx, q, &mut base);
@@ -600,7 +603,15 @@ impl MeshShade<'_> {
         let n = self.normal_at(tri, q);
         // Headlight plus a little sky light; double-sided.
         let light = 0.25 + 0.65 * dot(n, forward).abs() + 0.1 * n[2].max(0.0);
-        Some([0, 1, 2].map(|k| (base[k] * light * 255.0).clamp(0.0, 255.0) as u8))
+        let [r, g, b] = [0, 1, 2].map(|k| (base[k] * light * 255.0).clamp(0.0, 255.0) as u8);
+        let alpha = if self.glass {
+            // Like the studio preview, the glass reflects more at a grazing angle.
+            let grazing = (1.0 - dot(n, forward).abs().min(1.0)).powi(3);
+            (0.16 + base[3] * 0.25 + grazing * 0.6).min(0.9)
+        } else {
+            1.0
+        };
+        Some([r, g, b, (alpha * 255.0).round() as u8])
     }
 
     /// Culls and sets up triangle `tri` of the mesh; `None` when nothing of it is visible.
@@ -656,6 +667,19 @@ impl MeshShade<'_> {
         if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
             return;
         }
+        // A shared edge belongs to one glass triangle, so the diagonal of a
+        // triangulated pane is blended only once.
+        if self.glass
+            && [(w0, pb, pc), (w1, pc, pa), (w2, pa, pb)].into_iter().any(|(w, a, b)| {
+                if w != 0.0 {
+                    return false;
+                }
+                let (a, b) = if tri.area > 0.0 { (a, b) } else { (b, a) };
+                a.1 > b.1 || (a.1 == b.1 && a.0 < b.0)
+            })
+        {
+            return;
+        }
         let [iza, izb, izc] = tri.inv_z;
         let iz = w0 * iza + w1 * izb + w2 * izc;
         let z = 1.0 / iz;
@@ -665,10 +689,14 @@ impl MeshShade<'_> {
         }
         // Perspective-correct weights.
         let q = [w0 * iza * z, w1 * izb * z, w2 * izc * z];
-        let Some(rgb) = self.shade(tri, q, forward) else { return };
-        target.depth[di] = z;
-        target.color[di * 4..di * 4 + 3].copy_from_slice(&rgb);
-        target.color[di * 4 + 3] = 255;
+        let Some(rgba) = self.shade(tri, q, forward) else { return };
+        let pixel = &mut target.color.as_chunks_mut::<4>().0[di];
+        if self.glass {
+            blend_over(pixel, rgba);
+        } else {
+            target.depth[di] = z;
+            *pixel = rgba;
+        }
     }
 }
 
@@ -682,7 +710,10 @@ fn mesh_shade<'a>(
     let SceneItem { model, look, materials, transform: placement, skin } = *item;
     let tint = model.tint(look, part.drawable, mesh.shader)?;
     let img = materials.image(part.drawable, mesh.shader);
-    let decal = model.drawables[part.drawable].1.shaders.get(usize::from(mesh.shader)).and_then(|s| s.decal);
+    let drawable = &model.drawables[part.drawable].1;
+    let shader = drawable.shaders.get(usize::from(mesh.shader));
+    let glass = shader.is_some_and(|s| drawable.is_vehicle_glass_material(s));
+    let decal = shader.and_then(|s| s.decal);
     let dirt = match decal {
         // Models are looked at from up close here. Dirt without its picture has no shape.
         Some(MaskDecal::FarShadow) => return None,
@@ -703,12 +734,27 @@ fn mesh_shade<'a>(
         img,
         overlay,
         dirt,
+        glass,
         has_uv: mesh.uvs.len() == mesh.positions.len(),
         has_n: mesh.normals.len() == mesh.positions.len(),
         positions,
         normals,
         pts,
     })
+}
+
+/// Source-over compositing for the renderer's straight RGBA pixels.
+fn blend_over(dst: &mut [u8; 4], src: [u8; 4]) {
+    let source = u32::from(src[3]) * 255;
+    let behind = u32::from(dst[3]) * (255 - u32::from(src[3]));
+    let sum = source + behind;
+    if sum == 0 {
+        return;
+    }
+    for k in 0..3 {
+        dst[k] = ((u32::from(src[k]) * source + u32::from(dst[k]) * behind + sum / 2) / sum) as u8;
+    }
+    dst[3] = ((sum + 127) / 255) as u8;
 }
 
 /// A mesh of the shown parts as it stands in the scene (placed and posed).
@@ -733,7 +779,7 @@ pub fn posed_meshes<'a>(model: &'a LoadedModel, look: &'a Look, skin: Option<&[m
     out
 }
 
-/// Renders several models into one RGBA image (software; for previews and
+/// Renders several models into one straight RGBA image (software; for previews and
 /// when there is no GPU).
 pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: usize) -> Vec<u8> {
     let (w, h) = (width.max(1), height.max(1));
@@ -745,17 +791,33 @@ pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: 
     let near = distance * 0.01;
     let cam = Projector { eye, forward, right, up, focal, w, h };
 
+    let mut glass_meshes = Vec::new();
+    let mut glass_triangles = Vec::new();
     for item in items {
         for (part, d) in item.model.shown(&item.look.parts) {
             for mesh in &d.meshes {
                 let Some(shade) = mesh_shade(item, part, mesh, &cam) else { continue };
                 for tri in mesh.indices.as_chunks::<3>().0 {
                     if let Some(tri) = shade.setup(tri, near, (target.w, target.h)) {
-                        shade.draw_triangle(&tri, &mut target, forward);
+                        if shade.glass {
+                            let depth = tri.pts[0].2 + tri.pts[1].2 + tri.pts[2].2;
+                            glass_triangles.push((depth, glass_meshes.len(), tri));
+                        } else {
+                            shade.draw_triangle(&tri, &mut target, forward);
+                        }
                     }
+                }
+                if shade.glass {
+                    glass_meshes.push(shade);
                 }
             }
         }
+    }
+    // Draw glass back to front against the opaque depth buffer, without
+    // writing depth. Interior surfaces and farther panes remain visible.
+    glass_triangles.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, index, tri) in glass_triangles {
+        glass_meshes[index].draw_triangle(&tri, &mut target, forward);
     }
     target.color
 }

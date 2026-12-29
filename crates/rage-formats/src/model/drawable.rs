@@ -638,6 +638,20 @@ pub struct Fragment {
 }
 
 impl Drawable {
+    /// Vehicle glazing may reuse its diffuse map on a badges layer.
+    pub fn is_vehicle_glass_material(&self, shader: &Shader) -> bool {
+        if crate::shaders::is_vehicle_glass(shader.name_hash) {
+            return true;
+        }
+        crate::shaders::name(shader.name_hash) == Some("vehicle_badges")
+            && shader.base_texture().is_some_and(|texture| {
+                self.shaders.iter().any(|other| {
+                    crate::shaders::is_vehicle_glass(other.name_hash)
+                        && other.base_texture().is_some_and(|name| name.eq_ignore_ascii_case(texture))
+                })
+            })
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.meshes.iter().map(|m| m.indices.len() / 3).sum()
     }

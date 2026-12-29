@@ -201,6 +201,13 @@ fn material_rows(model: &LoadedModel, path: &str, page: Page<'_>) -> (Vec<Value>
             "label": label,
             "shader_name": shaders::name(shader.name_hash),
             "shader_hash": format!("0x{:08x}", shader.name_hash),
+                        "alpha_mode": if model.drawables[id].1.is_vehicle_glass_material(shader) {
+                "blend"
+            } else if shaders::alpha_is_not_opacity(shader.name_hash) {
+                "opaque"
+            } else {
+                "cutout"
+            },
             "base_texture": shader.base_texture(),
             "base_texture_source": shader.base_texture().and_then(|name| {
                 let (_, found) = model.find_texture(&model.drawables[id].1, name)?;
