@@ -16,6 +16,7 @@ pub mod rig6;
 pub mod secondary6;
 pub mod wad;
 pub mod wad_write;
+pub mod wbs;
 pub mod ycd_write;
 pub mod yed;
 pub mod yfd;
