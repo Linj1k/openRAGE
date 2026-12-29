@@ -261,6 +261,22 @@ fn every_game_shows_the_asset_areas() {
     }
 }
 
+#[test]
+fn the_page_goes_on_reading_while_the_names_of_rdr2_are_collected() {
+    let game = game_with("assets-collecting", "RDR2.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    with_state(|s| s.current = Category::Weapons);
+    ui.set_asset_state(STATE_READING);
+    let running = |run| with_app(|a| a.index_running = run);
+    running(Some((dir.clone(), Arc::new(AtomicBool::new(false)))));
+    catalogue_read(&ui, Category::Weapons, dir.clone(), Vec::new());
+    assert_eq!(ui.get_asset_state(), STATE_READING);
+    running(None);
+    catalogue_read(&ui, Category::Weapons, dir, Vec::new());
+    assert_ne!(ui.get_asset_state(), STATE_READING, "nobody collects: there is nothing");
+}
+
 /// A folder with no game of a catalogue.
 const NO_GAME: &str = "Other.exe";
 
