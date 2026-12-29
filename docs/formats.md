@@ -61,7 +61,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.cut` | Cutscene | text | – | as text | – | full |  |
 | `.wad` | Animation dictionary | animations | text | – | text | partial | Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there. |
 | `.anim` | Animation dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.art` | Euphoria character | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
+| `.art` | Euphoria character | – | – | – | – | bytes only | NaturalMotion's own library format, which is not read; only the bytes are shown. |
 | (no extension) | Audio container | – | WAV | – | WAV | partial | Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them. |
 | `.dat11` `.dat12` `.dat15` `.dat16` | Audio data | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
@@ -72,13 +72,13 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.rbs` | Vehicle setup script | text | – | as text | – | full |  |
 | `.gxt` | Text table | text | text | as text | text | full |  |
 | `.whm` | Web page | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.fxc` | Shader | – | – | – | – | bytes only | Program code is neither shown nor changed. |
+| `.fxc` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.sps` | Shader preset | text | – | as text | – | full |  |
 | `.dcl` | Vertex layout | text | – | as text | – | full |  |
 | `.cmb` `.ped` | Decision settings | text | – | as text | – | full |  |
 | `.srl` | Streaming list | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.wbs` | Cutscene object data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
+| `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.xls` | Spreadsheet | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.list` | List | text | – | as text | – | full |  |
@@ -112,7 +112,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values can be changed; polygons cannot be added or removed, as other meshes number them. |
+| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
 | `.ywr` | Waypoint recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
@@ -144,7 +144,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.ysc` | Script | disassembly | – | – | – | view only | The instructions can be read, but not compiled again; scripts are encrypted, and a decrypted one is refused as a replacement. |
 | `.gxt2` | Text table | text | text | as text | text | full |  |
-| `.fxc` | Shader | – | – | – | – | bytes only | Program code is neither shown nor changed. |
+| `.fxc` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.sps` | Shader preset | text | – | as text | – | full |  |
 | `.srl` | Streaming list | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
@@ -181,7 +181,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values can be changed; polygons cannot be added or removed, as other meshes number them. |
+| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
 | `.ywr` | Waypoint recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
@@ -213,7 +213,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.ysc` | Script | disassembly | – | – | – | view only | The instructions can be read, but not compiled again; scripts are encrypted, and a decrypted one is refused as a replacement. |
 | `.gxt2` | Text table | text | text | as text | text | full |  |
-| `.fxc` | Shader | – | – | – | – | bytes only | Program code is neither shown nor changed. |
+| `.fxc` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.sps` | Shader preset | text | – | as text | – | full |  |
 | `.srl` | Streaming list | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
@@ -273,7 +273,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.yldb` | Text table | text | text | as text | text | full |  |
-| `.fxdb` | Shader | – | – | – | – | bytes only | Program code is neither shown nor changed. |
+| `.fxdb` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
 | (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata and text are recognised by their contents and shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
@@ -299,7 +299,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 |---|---|---|---|---|---|---|---|
 | `.rpf` | Archive | opens like a folder | – | its parts | – | full |  |
 | `.#td` | Texture dictionary | textures | PNG, DDS | its parts | PNG, DDS | partial | A texture can be replaced by one of the same size, format and mip levels; none can be added or removed. |
-| `.ttpf` | Texture pool | opens like a folder | – | its parts | – | partial | Its textures are exported and replaced one by one in the opened pool; the pool itself is too large to be written. |
+| `.ttpf` | Texture pool | opens like a folder | – | its parts | – | partial | Its textures are exported and replaced one by one in the opened pool; the tables of the pool are not fully known, so it is not written anew. |
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
 | `.#dr` | Model | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
@@ -318,7 +318,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#typ` | Object types | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#hdat` | Height data | picture | – | – | – | view only | Shown as a picture; it is not written. |
 | `.#msk` | Mask tile | picture | – | – | – | view only | Shown as a picture; what its values mean is not known. |
-| `.mhiu` | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
+| `.mhiu` | Unnamed data | – | – | – | – | bytes only | A word in the header looks like a checksum and is not understood, so only the bytes are shown. |
 | `.#mt` `.#fc` `.#lfc` `.psin` | Metadata | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
@@ -327,7 +327,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#ad` | Animation dictionary | animations | – | – | – | view only | Animations are played; they are not written. |
 | `.#pm` | Motion dictionary | list of contents | – | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#mmd` | Motion matchers | list of contents | – | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.#pmd` | Pose matcher | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.#pmd` | Pose matcher | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |
 | `.#as` | Animation scene | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#ascd` | Animation scene data | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#fd` | Animation filters | list of contents | – | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
@@ -347,7 +347,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.sps1` | Shader presets | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
 | (no extension) | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| `.bin` `.#datb` `.#asd` | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
+| `.bin` | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
+| `.#datb` `.#asd` | Unnamed data | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.txt` | Text | text | – | as text | – | full |  |
 | `.log` | Log | text | – | as text | – | full |  |
