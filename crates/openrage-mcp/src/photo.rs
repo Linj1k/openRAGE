@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use openrage_app::render::{self, Camera, Materials, View};
@@ -82,7 +80,7 @@ pub struct Request {
     background: Background,
 }
 
-pub fn take(root: &Path, request: Request) -> Result<CallToolResult> {
+pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     let (width, height) = (request.width.unwrap_or(1000), request.height.unwrap_or(650));
     let (default_yaw, default_pitch) = request.view.degrees();
     let yaw = request.yaw.unwrap_or(default_yaw);
@@ -95,7 +93,7 @@ pub fn take(root: &Path, request: Request) -> Result<CallToolResult> {
     ensure!(yaw.is_finite() && (-89.9..=89.9).contains(&pitch), "Invalid camera angles");
     ensure!((0.5..=3.0).contains(&zoom) && (20.0..=70.0).contains(&fov), "Invalid zoom or field of view");
     ensure!(shift.iter().all(|v| (-0.5..=0.5).contains(v)), "Camera shift must be between -0.5 and 0.5");
-    let (mut model, lod) = vehicle::load(root, &request.path, request.lod)?;
+    let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
     let dictionaries = vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?;
     let texture_errors: usize = dictionaries.iter().map(|(_, dictionary)| dictionary.errors.len()).sum();
     let texture_paths: Vec<_> = dictionaries.iter().map(|(path, _)| path.clone()).collect();

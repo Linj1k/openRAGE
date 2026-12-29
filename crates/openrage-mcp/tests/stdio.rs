@@ -27,13 +27,16 @@ struct Client {
 
 impl Client {
     fn start(root: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_openrage-mcp"))
-            .arg("--root")
-            .arg(root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Self::with_game_root(root, None)
+    }
+
+    fn with_game_root(root: &Path, game_root: Option<&Path>) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_openrage-mcp"));
+        command.arg("--root").arg(root);
+        if let Some(game_root) = game_root {
+            command.arg("--game-root").arg(game_root);
+        }
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let input = child.stdin.take().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut client = Self { child, input, output };
@@ -296,4 +299,46 @@ fn inventories_model_space_positions_and_previews_a_dictionary_texture() {
     assert_eq!(preview["structuredContent"]["preview_width"], 4);
     let png = preview["content"].as_array().unwrap().iter().find(|block| block["type"] == "image").unwrap();
     assert!(STANDARD.decode(png["data"].as_str().unwrap()).unwrap().starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn finds_loose_shared_dictionaries_in_the_mod_and_game_folders() {
+    let mods = tempfile::tempdir().unwrap();
+    let game = tempfile::tempdir().unwrap();
+    let addon = mods.path().join("addon");
+    fs::create_dir(&addon).unwrap();
+    let mut vehicles = ArchiveWriter::new();
+    vehicles.add_resource_file("test_hi.yft", fragment()).unwrap();
+    let mut pack = ArchiveWriter::new();
+    pack.add_file("x64/vehicles.rpf", vehicles.build().unwrap()).unwrap();
+    fs::write(addon.join("dlc.rpf"), pack.build().unwrap()).unwrap();
+    fs::write(addon.join("test.ytd"), dictionary()).unwrap();
+    fs::write(mods.path().join("Vehshare.YTD"), dictionary()).unwrap();
+    fs::write(game.path().join("vehicles_race_generic.ytd"), dictionary()).unwrap();
+    fs::write(game.path().join("other.ytd"), dictionary()).unwrap();
+
+    let model = "addon/dlc.rpf!/x64/vehicles.rpf!/test_hi.yft";
+    let mut client = Client::with_game_root(mods.path(), Some(game.path()));
+    let response = client.call("list_vehicle_components", json!({"path": model, "category": "textures"}));
+    let entries = response["structuredContent"]["entries"].as_array().unwrap();
+    let sources: Vec<_> = entries.iter().map(|entry| entry["source_path"].as_str().unwrap()).collect();
+    assert_eq!(sources, ["addon/test.ytd", "Vehshare.YTD", "game:vehicles_race_generic.ytd"]);
+    let photo = client.call("take_vehicle_photo", json!({"path": model, "view": "top", "width": 320, "height": 400}));
+    assert_eq!(photo["structuredContent"]["texture_paths"], json!(sources));
+    let preview = client.call(
+        "preview_vehicle_texture",
+        json!({
+            "path": "game:vehicles_race_generic.ytd", "name": "test_diffuse",
+        }),
+    );
+    assert_eq!(preview["structuredContent"]["preview_width"], 4);
+    let summary = client.inspect("game:vehicles_race_generic.ytd");
+    assert_eq!(summary["texture_dictionary"]["texture_count"], 1);
+    let reject = client.call(
+        "preview_vehicle_texture",
+        json!({
+            "path": "game:other.ytd", "name": "test_diffuse",
+        }),
+    );
+    assert_eq!(reject["isError"], true);
 }

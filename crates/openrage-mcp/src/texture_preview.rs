@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rage_formats::texture::{Texture, mip_side};
@@ -24,14 +22,14 @@ pub struct Request {
     mip: Option<u32>,
 }
 
-pub fn preview(root: &Path, request: Request) -> Result<CallToolResult> {
+pub fn preview(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     if files::extension(&request.path).as_deref() == Some("ytd") {
         ensure!(request.drawable_index.is_none(), "A standalone texture dictionary has no drawable index");
         let dictionary = vehicle::read_dictionary(root, &request.path)?;
         return image(inventory::find_texture(&dictionary, &request.name)?, &request);
     }
     let drawable_index = request.drawable_index.context("Provide drawable_index for an embedded texture")?;
-    let (model, _) = vehicle::load(root, &request.path, 0)?;
+    let (model, _) = vehicle::load(&root.mods, &request.path, 0)?;
     let dictionary = model
         .drawables
         .get(drawable_index)

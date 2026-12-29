@@ -1,6 +1,9 @@
-use std::path::Path;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use openrage_app::models::LoadedModel;
 use rage_formats::{
     drawable,
@@ -9,21 +12,39 @@ use rage_formats::{
 
 use crate::{assets, files};
 
-pub fn read_dictionary(root: &Path, path: &str) -> Result<TextureDictionary> {
+const SHARED_DICTIONARIES: &[&str] = &["vehshare.ytd", "vehicles_race_generic.ytd"];
+pub const GAME_PREFIX: &str = "game:";
+
+pub struct Roots {
+    pub mods: PathBuf,
+    pub game: Option<PathBuf>,
+}
+
+pub fn read_dictionary(roots: &Roots, path: &str) -> Result<TextureDictionary> {
     ensure!(files::extension(path).as_deref() == Some("ytd"), "Expected a .ytd texture dictionary");
-    let resource = assets::resource(&files::read(root, path, assets::MAX_ASSET)?)?;
+    let (root, file) = if let Some(name) = path.strip_prefix(GAME_PREFIX) {
+        ensure!(
+            SHARED_DICTIONARIES.iter().any(|allowed| name.eq_ignore_ascii_case(allowed)),
+            "Game sources only accept recognized shared YTD files at the GTA V root"
+        );
+        let root = roots.game.as_deref().context("No GTA V folder is configured (--game-root)")?;
+        (root, name)
+    } else {
+        (roots.mods.as_path(), path)
+    };
+    let resource = assets::resource(&files::read(root, file, assets::MAX_ASSET)?)?;
     ytd::parse(&resource).with_context(|| format!("Cannot read textures from {path}"))
 }
 
 pub fn load_dictionaries(
-    root: &Path,
+    roots: &Roots,
     model_path: &str,
     texture_paths: &[String],
 ) -> Result<Vec<(String, TextureDictionary)>> {
-    dictionary_paths(root, model_path, texture_paths)?
+    dictionary_paths(roots, model_path, texture_paths)?
         .into_iter()
         .map(|path| {
-            let dictionary = read_dictionary(root, &path)?;
+            let dictionary = read_dictionary(roots, &path)?;
             Ok((path, dictionary))
         })
         .collect()
@@ -45,18 +66,27 @@ pub fn load(root: &Path, path: &str, lod: u8) -> Result<(LoadedModel, u64)> {
     Ok((model?, selected))
 }
 
-fn dictionary_paths(root: &Path, model_path: &str, texture_paths: &[String]) -> Result<Vec<String>> {
+fn dictionary_paths(roots: &Roots, model_path: &str, texture_paths: &[String]) -> Result<Vec<String>> {
     if !texture_paths.is_empty() {
         ensure!(texture_paths.len() <= 4, "Provide at most four texture dictionaries");
-        for path in texture_paths {
-            if files::extension(path).as_deref() != Some("ytd") {
-                bail!("Texture overrides must point to .ytd files");
-            }
-        }
         return Ok(texture_paths.to_vec());
     }
     let stem = Path::new(model_path).file_stem().and_then(|stem| stem.to_str()).context("Invalid model name")?;
     let stem = stem.to_ascii_lowercase();
     let base = stem.strip_suffix("_hi").unwrap_or(&stem);
-    files::siblings(root, model_path, &[format!("{base}.ytd"), format!("{base}+hi.ytd"), "vehshare.ytd".to_owned()])
+    let shared: Vec<_> = SHARED_DICTIONARIES.iter().map(|name| (*name).to_owned()).collect();
+    let mut candidates = vec![format!("{base}.ytd"), format!("{base}+hi.ytd")];
+    candidates.extend(shared.iter().cloned());
+    let mut paths = files::siblings(&roots.mods, model_path, &candidates)?;
+    let disk_path = model_path.split("!/").next().unwrap_or(model_path);
+    if let Some((parent, _)) = disk_path.rsplit_once('/') {
+        paths.extend(files::local_files(&roots.mods, parent, &candidates)?);
+    }
+    paths.extend(files::local_files(&roots.mods, ".", &candidates)?);
+    if let Some(game) = &roots.game {
+        paths.extend(files::local_files(game, ".", &shared)?.into_iter().map(|path| format!("{GAME_PREFIX}{path}")));
+    }
+    let mut seen = HashSet::new();
+    paths.retain(|path| seen.insert(path.trim_start_matches("./").to_ascii_lowercase()));
+    Ok(paths)
 }

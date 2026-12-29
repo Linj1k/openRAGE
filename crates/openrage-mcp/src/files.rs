@@ -178,12 +178,7 @@ pub fn siblings(root: &Path, path: &str, candidates: &[String]) -> Result<Vec<St
     let names = match Location::resolve(root, path)? {
         Location::Disk(asset) => {
             let parent = asset.parent().context("Asset has no parent directory")?;
-            fs::read_dir(parent)?
-                .filter_map(|entry| {
-                    let entry = entry.ok()?;
-                    entry.file_type().ok()?.is_file().then(|| entry.file_name().into_string().ok()).flatten()
-                })
-                .collect::<Vec<_>>()
+            file_names(parent)?
         }
         Location::Archive { archive, entry } => {
             let parent = archive.entry(entry).parent.context("Asset has no parent directory")?;
@@ -204,4 +199,30 @@ pub fn siblings(root: &Path, path: &str, candidates: &[String]) -> Result<Vec<St
             Some(format!("{prefix}{found}"))
         })
         .collect())
+}
+
+/// Selects matching loose files in a configured root or one of its directories.
+pub fn local_files(root: &Path, directory: &str, candidates: &[String]) -> Result<Vec<String>> {
+    let dir = rooted_path(root, directory)?;
+    let names = file_names(&dir)?;
+    let prefix = if directory == "." { String::new() } else { format!("{directory}/") };
+    Ok(candidates
+        .iter()
+        .filter_map(|candidate| {
+            let name = names.iter().find(|name| name.eq_ignore_ascii_case(candidate))?;
+            Some(format!("{prefix}{name}"))
+        })
+        .collect())
+}
+
+fn file_names(dir: &Path) -> Result<Vec<String>> {
+    let mut names = fs::read_dir(dir)?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            entry.file_type().ok()?.is_file().then_some(())?;
+            entry.file_name().into_string().ok().filter(|name| valid_name(name))
+        })
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    Ok(names)
 }

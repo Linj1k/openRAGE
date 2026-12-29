@@ -19,6 +19,14 @@ codex mcp get openrage
 
 For other MCP clients, configure a stdio server with the absolute path to the executable as its command and `["--root", "<absolute path to your mod directory>"]` as its arguments. The binary is named `openrage-mcp` on Linux and macOS.
 
+To include loose shared textures from your GTA V installation, add `--game-root` to the server arguments.
+
+```powershell
+codex mcp add openrage -- (Resolve-Path .\target\release\openrage-mcp.exe).Path --root 'D:\GTA V Mods' --game-root 'D:\Grand Theft Auto V'
+```
+
+OpenRAGE searches next to the model first, including its directory inside an open RPF. It then checks next to the outer archive or loose model and at the mod root. These locations can supply the model's YTD, its `+hi` variant, `vehshare.ytd`, and `vehicles_race_generic.ytd`. The optional GTA V root is a final fallback for loose copies of the two shared dictionaries. Sources from the game root appear as `game:vehshare.ytd` or `game:vehicles_race_generic.ytd` and can be opened in the texture preview. The lookup does not read the game's protected archives.
+
 ## Tools
 
 | Tool | Arguments | Result |
@@ -46,7 +54,7 @@ Use `list_vehicle_components` with a model path and one of these categories.
 | `meshes` | Drawable and mesh indices, triangle and vertex counts, drawable-space bounds, UV presence and shader indices. |
 | `materials` | Shaders by drawable, shader names and labels, texture maps and sampler references. Rows can share a material index across drawables. |
 | `textures` | Textures found in the model and in its loaded YTD dictionaries, with dimensions, pixel formats, mip counts and source paths. This category also accepts a YTD path directly. |
-| `texture_references` | Unique names used by visible shaders and the sources OpenRAGE could resolve from the mod. Other references may use shared game textures outside the configured directory. |
+| `texture_references` | Unique names used by visible shaders, the sources OpenRAGE could resolve, and a flag for dynamic `script_rt_*` textures. For example, GTA V draws the live dashboard into `script_rt_dials_race` at runtime. |
 
 Positions use model coordinates `[x, y, z]` in the rest pose, with +Y forward and +Z up. A bone's `local_position` is relative to its parent. The 4×4 transforms are column-major. Mesh bounds are in drawable space. The same drawable may be placed several times, for example on four wheels.
 
@@ -59,7 +67,7 @@ Use `take_vehicle_photo` with the path to a `.yft` or `.ydr`. The default shot c
 - Set `view` to `front_three_quarter`, `rear_three_quarter`, `front`, `rear`, `left`, `right`, or `top`. Override the preset with `yaw` and `pitch` in degrees.
 - Set `zoom` above 1 for a close-up and adjust `shift_x` and `shift_y` to place the subject in the frame. Positive shifts move it right and up. Use `fov` to adjust the perspective.
 - Set `width` and `height` between 256 and 1600 pixels. Set `background` to `light`, `dark`, or `transparent`.
-- Matching YTD dictionaries are loaded automatically from the model's directory, including for `_hi.yft` files. Pass `texture_paths` to choose specific local dictionaries.
+- Matching YTD dictionaries are loaded automatically, including for `_hi.yft` files. Pass `texture_paths` if you want to use an explicit set of dictionaries.
 
 Example MCP arguments for a square three-quarter rear shot.
 

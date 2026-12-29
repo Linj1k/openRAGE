@@ -1,27 +1,27 @@
-use std::{io::Read, path::Path};
+use std::io::Read;
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::DeflateDecoder;
 use rage_formats::{
     drawable::{self, Drawable},
-    ytd::{self, TextureDictionary},
+    ytd::TextureDictionary,
 };
 use rage_resource::{Resource, page_size_from_flags};
 use serde_json::{Value, json};
 
-use crate::files;
+use crate::{files, vehicle};
 
 pub const MAX_ASSET: u64 = 128 * 1024 * 1024;
 const MAX_METADATA: u64 = 8 * 1024 * 1024;
 const MAX_PAGES: u64 = 256 * 1024 * 1024;
 const DETAIL_LIMIT: usize = 64;
 
-pub fn inspect(root: &Path, path: &str, lod: u8) -> Result<Value> {
+pub fn inspect(root: &vehicle::Roots, path: &str, lod: u8) -> Result<Value> {
     ensure!(lod <= 3, "LOD must be between 0 and 3");
     let extension = files::extension(path).unwrap_or_default();
     let mut report = match extension.as_str() {
-        "yft" | "ydr" | "ytd" => {
-            let resource = resource(&files::read(root, path, MAX_ASSET)?)?;
+        "yft" | "ydr" => {
+            let resource = resource(&files::read(&root.mods, path, MAX_ASSET)?)?;
             let mut report = match extension.as_str() {
                 "yft" => {
                     let (fragment, selected) =
@@ -50,12 +50,16 @@ pub fn inspect(root: &Path, path: &str, lod: u8) -> Result<Value> {
                     let (drawable, selected) = drawable::with_first_lod(lod.into(), || drawable::parse_ydr(&resource));
                     json!({ "model": model(&drawable?, lod, selected) })
                 }
-                _ => json!({ "texture_dictionary": textures(&ytd::parse(&resource)?) }),
+                _ => unreachable!(),
             };
             report["resource_version"] = json!(resource.version);
             report
         }
-        "meta" | "xml" => metadata(&files::read(root, path, MAX_METADATA)?)?,
+        "ytd" => {
+            let dict = vehicle::read_dictionary(root, path)?;
+            json!({"texture_dictionary": textures(&dict), "resource_version": dict.version})
+        }
+        "meta" | "xml" => metadata(&files::read(&root.mods, path, MAX_METADATA)?)?,
         _ => bail!("Supported extensions: .yft, .ydr, .ytd, .meta and .xml"),
     };
     report["path"] = json!(path);

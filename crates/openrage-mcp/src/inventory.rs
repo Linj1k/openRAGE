@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use anyhow::{Context, Result, ensure};
 use openrage_app::models::{LoadedModel, TextureOrigin};
 use rage_formats::{drawable::param, math, shaders, texture::Texture, ytd::TextureDictionary};
@@ -41,7 +39,7 @@ pub struct Request {
     limit: Option<usize>,
 }
 
-pub fn list(root: &Path, request: Request) -> Result<Value> {
+pub fn list(root: &vehicle::Roots, request: Request) -> Result<Value> {
     let limit = request.limit.unwrap_or(30);
     ensure!((1..=100).contains(&limit), "Page size must be between 1 and 100");
     let filter = request.name_contains.as_deref().unwrap_or("").to_ascii_lowercase();
@@ -52,7 +50,7 @@ pub fn list(root: &Path, request: Request) -> Result<Value> {
         let (entries, total) = texture_rows([(&*request.path, None, &dictionary)], page);
         (entries, total, None)
     } else {
-        let (mut model, lod) = vehicle::load(root, &request.path, request.lod)?;
+        let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
         if matches!(request.category, Category::Materials | Category::Textures | Category::TextureReferences) {
             model.add_dictionaries(vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?);
         }
@@ -178,6 +176,7 @@ fn model_rows(model: &LoadedModel, path: &str, category: Category, page: Page<'_
                     "name": reference.name,
                     "drawable_index": reference.drawable,
                     "resolved": !reference.missing(),
+                    "runtime_render_target": reference.name.to_ascii_lowercase().starts_with("script_rt_"),
                     "source": texture_source(reference.origin.as_ref(), path, reference.drawable),
                 })
             })

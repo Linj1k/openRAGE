@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -24,6 +24,9 @@ struct Options {
     /// Directory containing the mods that the MCP client may inspect.
     #[arg(long)]
     root: PathBuf,
+    /// GTA V folder containing optional loose shared YTD files.
+    #[arg(long)]
+    game_root: Option<PathBuf>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -45,7 +48,7 @@ struct InspectRequest {
 }
 
 struct VehicleServer {
-    root: Arc<Path>,
+    roots: Arc<vehicle::Roots>,
     work_slot: Arc<tokio::sync::Semaphore>,
 }
 
@@ -56,7 +59,8 @@ impl VehicleServer {
         annotations(title = "List vehicle mod files", read_only_hint = true, open_world_hint = false)
     )]
     async fn list_vehicle_files(&self, Parameters(request): Parameters<ListRequest>) -> CallToolResult {
-        self.run(move |root| files::list(&root, &request.path, request.offset).map(CallToolResult::structured)).await
+        self.run(move |root| files::list(&root.mods, &request.path, request.offset).map(CallToolResult::structured))
+            .await
     }
 
     #[tool(
@@ -94,11 +98,14 @@ impl VehicleServer {
         self.run(move |root| texture_preview::preview(&root, request)).await
     }
 
-    async fn run(&self, work: impl FnOnce(Arc<Path>) -> Result<CallToolResult> + Send + 'static) -> CallToolResult {
+    async fn run(
+        &self,
+        work: impl FnOnce(Arc<vehicle::Roots>) -> Result<CallToolResult> + Send + 'static,
+    ) -> CallToolResult {
         let Ok(permit) = self.work_slot.clone().acquire_owned().await else {
             return CallToolResult::error(vec![ContentBlock::text("The inspection worker is unavailable.")]);
         };
-        let root = self.root.clone();
+        let root = self.roots.clone();
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             work(root)
@@ -120,12 +127,23 @@ impl ServerHandler for VehicleServer {}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let root = Options::parse().root.canonicalize().context("Cannot open the configured mod directory")?;
-    anyhow::ensure!(root.is_dir(), "--root must be a directory");
-    VehicleServer { root: root.into(), work_slot: Arc::new(tokio::sync::Semaphore::new(1)) }
-        .serve(transport::stdio())
-        .await?
-        .waiting()
-        .await?;
+    let options = Options::parse();
+    let mods = options.root.canonicalize().context("Cannot open the configured mod directory")?;
+    anyhow::ensure!(mods.is_dir(), "--root must be a directory");
+    let game = options
+        .game_root
+        .as_deref()
+        .map(std::fs::canonicalize)
+        .transpose()
+        .context("Cannot open the GTA V folder configured with --game-root")?;
+    anyhow::ensure!(game.as_ref().is_none_or(|path| path.is_dir()), "--game-root must be a directory");
+    VehicleServer {
+        roots: Arc::new(vehicle::Roots { mods, game }),
+        work_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+    }
+    .serve(transport::stdio())
+    .await?
+    .waiting()
+    .await?;
     Ok(())
 }
