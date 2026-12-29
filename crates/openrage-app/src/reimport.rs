@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
 use rage_rpf::vfs::Node;
 
-use crate::gta4::TextForm;
+use crate::gta4::{TextForm, thumbnail};
 use crate::textfile::TextFile;
 
 /// What an exported file is turned back into.
@@ -20,6 +20,8 @@ enum Back {
     Movie,
     /// A file with a text form ([`TextForm`]), from that text.
     Text(TextForm),
+    /// The picture of a clip recorded in GTA IV, from any picture.
+    Thumbnail,
     /// Metadata, from its XML.
     Metadata,
     /// A clip dictionary, from its XML.
@@ -34,6 +36,9 @@ fn has_extension(name: &str, ext: &str) -> bool {
 fn back_of(vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
+    }
+    if thumbnail::is_thumbnail(vpath) && !thumbnail::is_thumbnail(name) && crate::pictures::is_picture(name) {
+        return Some(Back::Thumbnail);
     }
     if let Some(form) = TextForm::of(vpath).filter(|f| !f.is_gta5() && is_text_of(*f, vpath, name)) {
         return Some(Back::Text(form));
@@ -113,6 +118,7 @@ fn convert(back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
     let text = |data: Vec<u8>| String::from_utf8(data).context("the file is not UTF-8 text");
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
+        Back::Thumbnail => thumbnail::from_picture(&data)?,
         Back::Text(form) => form.from_text(&text(data)?, original)?.unwrap_or_else(|| original.to_vec()),
         Back::Metadata | Back::Clips => crate::metadata::with_xml(original, &text(data)?)?,
     })
@@ -130,6 +136,8 @@ mod tests {
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of("a.img/x.rrr", "Y.RRR.txt"), Some(Back::Text(TextForm::Recording)));
         assert_eq!(back_of("pc/html/x.whm", "x.whm.html"), Some(Back::Text(TextForm::WebPage)));
+        assert_eq!(back_of("pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
+        assert_eq!(back_of("pc/data/x.tag", "y.tag"), None);
         assert_eq!(back_of("a.img/x.wad", "x.txt"), None, "it may be anything");
         assert_eq!(back_of("a.img/x.wad", "x.wpl.txt"), None);
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {

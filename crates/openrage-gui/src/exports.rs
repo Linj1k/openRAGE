@@ -100,7 +100,11 @@ impl Export {
     /// Whether a file (one that can have exports) can be exported to this format.
     fn applies(self, listing: &Listing, item: &Item) -> bool {
         match self {
-            Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
+            Self::Png => Kind::of(&item.name) == Some(Kind::Textures),
+            // (The picture of a clip recorded in GTA IV is a JPEG.)
+            Self::Dds => {
+                Kind::of(&item.name) == Some(Kind::Textures) && !item.name.to_ascii_lowercase().ends_with(".tag")
+            }
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
             Self::Obj => {
                 let resource = item.kind == ItemKind::Resource;
