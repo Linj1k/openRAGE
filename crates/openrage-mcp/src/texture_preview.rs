@@ -8,7 +8,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{files, inventory, vehicle};
+use crate::{files, inventory, texture_library, vehicle};
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct Request {
@@ -27,6 +27,17 @@ pub fn preview(root: &vehicle::Roots, request: Request) -> Result<CallToolResult
         ensure!(request.drawable_index.is_none(), "A standalone texture dictionary has no drawable index");
         let dictionary = vehicle::read_dictionary(root, &request.path)?;
         return image(inventory::find_texture(&dictionary, &request.name)?, &request);
+    }
+    if request.path.starts_with(texture_library::GENERATED_PREFIX)
+        || matches!(files::extension(&request.path).as_deref(), Some("png" | "dds"))
+    {
+        ensure!(request.drawable_index.is_none(), "A loose texture has no drawable index");
+        let texture = texture_library::read_loose(root, &request.path)?;
+        ensure!(
+            texture.name.eq_ignore_ascii_case(&request.name),
+            "The source does not match the requested texture name"
+        );
+        return image(&texture, &request);
     }
     let drawable_index = request.drawable_index.context("Provide drawable_index for an embedded texture")?;
     let (model, _) = vehicle::load(&root.mods, &request.path, 0)?;

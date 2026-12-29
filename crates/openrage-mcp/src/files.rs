@@ -50,7 +50,7 @@ fn open_error(error: RpfError) -> anyhow::Error {
     }
 }
 
-fn rooted_path(root: &Path, path: &str) -> Result<PathBuf> {
+pub fn rooted_path(root: &Path, path: &str) -> Result<PathBuf> {
     let relative = Path::new(path);
     ensure!(
         !path.contains(':')
@@ -215,7 +215,7 @@ pub fn local_files(root: &Path, directory: &str, candidates: &[String]) -> Resul
         .collect())
 }
 
-fn file_names(dir: &Path) -> Result<Vec<String>> {
+pub fn file_names(dir: &Path) -> Result<Vec<String>> {
     let mut names = fs::read_dir(dir)?
         .filter_map(|entry| {
             let entry = entry.ok()?;

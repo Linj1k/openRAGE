@@ -5,7 +5,11 @@ use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{files, vehicle};
+use crate::{
+    files,
+    texture_library::{self, Resolution},
+    vehicle,
+};
 
 #[derive(Clone, Copy, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +48,7 @@ pub fn list(root: &vehicle::Roots, request: Request) -> Result<Value> {
     ensure!((1..=100).contains(&limit), "Page size must be between 1 and 100");
     let filter = request.name_contains.as_deref().unwrap_or("").to_ascii_lowercase();
     let page = Page { filter: &filter, offset: request.offset, limit };
+    let mut resolution = Resolution::default();
     let (entries, total, lod) = if files::extension(&request.path).as_deref() == Some("ytd") {
         ensure!(matches!(request.category, Category::Textures), "A .ytd can only be listed as textures");
         let dictionary = vehicle::read_dictionary(root, &request.path)?;
@@ -52,9 +57,9 @@ pub fn list(root: &vehicle::Roots, request: Request) -> Result<Value> {
     } else {
         let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
         if matches!(request.category, Category::Materials | Category::Textures | Category::TextureReferences) {
-            model.add_dictionaries(vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?);
+            resolution = vehicle::attach_dictionaries(root, &request.path, &request.texture_paths, &mut model)?;
         }
-        let (entries, total) = model_rows(&model, &request.path, request.category, page);
+        let (entries, total) = model_rows(&model, &request.path, request.category, page, &resolution);
         (entries, total, Some(lod))
     };
     let end = request.offset.saturating_add(entries.len());
@@ -63,6 +68,7 @@ pub fn list(root: &vehicle::Roots, request: Request) -> Result<Value> {
         "category": request.category,
         "lod_selected": lod,
         "coordinate_space": "Vehicle model space, [x, y, z], +Y forward and +Z up. Bone local positions are relative to the parent.",
+        "texture_warnings": resolution.warnings,
         "entries": entries,
         "total": total,
         "next_offset": (end < total).then_some(end),
@@ -95,7 +101,13 @@ impl Page<'_> {
     }
 }
 
-fn model_rows(model: &LoadedModel, path: &str, category: Category, page: Page<'_>) -> (Vec<Value>, usize) {
+fn model_rows(
+    model: &LoadedModel,
+    path: &str,
+    category: Category,
+    page: Page<'_>,
+    resolution: &Resolution,
+) -> (Vec<Value>, usize) {
     match category {
         Category::Parts => page.select(
             model.parts.iter().enumerate().map(|(index, part)| (part.name.as_str(), (index, part))),
@@ -172,12 +184,30 @@ fn model_rows(model: &LoadedModel, path: &str, category: Category, page: Page<'_
         Category::TextureReferences => {
             let used = model.used_textures();
             page.select(used.iter().map(|reference| (reference.name.as_str(), reference)), |reference| {
+                let name = reference.name.to_ascii_lowercase();
+                let candidates = resolution.ambiguous.get(&name);
+                let runtime = name.starts_with("script_rt_");
+                let generated = matches!(&reference.origin, Some(TextureOrigin::Dictionary(path))
+                    if path.starts_with(texture_library::GENERATED_PREFIX));
+                let status = if generated {
+                    "generated"
+                } else if reference.origin.is_some() {
+                    "resolved"
+                } else if candidates.is_some() {
+                    "ambiguous"
+                } else if runtime {
+                    "runtime"
+                } else {
+                    "missing"
+                };
                 json!({
                     "name": reference.name,
                     "drawable_index": reference.drawable,
-                    "resolved": !reference.missing(),
-                    "runtime_render_target": reference.name.to_ascii_lowercase().starts_with("script_rt_"),
+                    "resolved": status == "resolved",
+                    "status": status,
+                    "runtime_render_target": runtime,
                     "source": texture_source(reference.origin.as_ref(), path, reference.drawable),
+                    "candidates": candidates,
                 })
             })
         }

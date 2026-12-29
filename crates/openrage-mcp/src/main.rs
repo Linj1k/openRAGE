@@ -17,6 +17,7 @@ mod files;
 mod inventory;
 mod photo;
 mod plates;
+mod texture_library;
 mod texture_preview;
 mod vehicle;
 
@@ -29,6 +30,9 @@ struct Options {
     /// GTA V folder containing optional loose shared YTD files.
     #[arg(long)]
     game_root: Option<PathBuf>,
+    /// Additional local folder of PNG, DDS and YTD textures. May be repeated.
+    #[arg(long = "texture-root")]
+    texture_roots: Vec<PathBuf>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -139,8 +143,20 @@ async fn main() -> Result<()> {
         .transpose()
         .context("Cannot open the GTA V folder configured with --game-root")?;
     anyhow::ensure!(game.as_ref().is_none_or(|path| path.is_dir()), "--game-root must be a directory");
+    anyhow::ensure!(options.texture_roots.len() <= 8, "At most eight texture libraries can be configured");
+    let libraries = options
+        .texture_roots
+        .iter()
+        .map(|directory| {
+            let path = directory
+                .canonicalize()
+                .with_context(|| format!("Cannot open the configured texture library {}", directory.display()))?;
+            anyhow::ensure!(path.is_dir(), "A --texture-root must be a directory");
+            Ok(path)
+        })
+        .collect::<Result<Vec<_>>>()?;
     VehicleServer {
-        roots: Arc::new(vehicle::Roots { mods, game }),
+        roots: Arc::new(vehicle::Roots { mods, game, libraries }),
         work_slot: Arc::new(tokio::sync::Semaphore::new(1)),
     }
     .serve(transport::stdio())

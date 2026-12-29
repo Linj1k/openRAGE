@@ -11,7 +11,7 @@ anyhow.workspace = true
 base64 = "0.23"
 clap.workspace = true
 flate2.workspace = true
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
 openrage-app = { path = "../openrage-app" }
 rage-formats.workspace = true
 rage-resource.workspace = true

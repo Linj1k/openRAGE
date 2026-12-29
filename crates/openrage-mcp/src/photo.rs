@@ -141,10 +141,7 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "Dashboard view uses automatic aiming; use fov and zoom to frame it"
     );
     let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
-    let dictionaries = vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?;
-    let texture_errors: usize = dictionaries.iter().map(|(_, dictionary)| dictionary.errors.len()).sum();
-    let texture_paths: Vec<_> = dictionaries.iter().map(|(path, _)| path.clone()).collect();
-    model.add_dictionaries(dictionaries);
+    let texture_resolution = vehicle::attach_dictionaries(root, &request.path, &request.texture_paths, &mut model)?;
     let textures = model
         .external
         .iter()
@@ -233,9 +230,11 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "light_intensity": light_intensity,
         "light_bloom": light_bloom,
         "dashboard": display.as_ref().map(|display| json!({"texture": display.texture, "speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
-        "texture_paths": texture_paths,
+        "texture_paths": texture_resolution.paths,
         "fallback_plate_textures": fallback_plate_textures,
-        "texture_parse_errors": texture_errors,
+        "texture_parse_errors": texture_resolution.parse_errors,
+        "texture_warnings": texture_resolution.warnings,
+        "ambiguous_textures": texture_resolution.ambiguous,
     }));
     response.content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));
     Ok(response)
