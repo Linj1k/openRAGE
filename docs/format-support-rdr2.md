@@ -19,7 +19,7 @@ files. That is not repeated in the table.
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
 | Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
-| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | from a folder of pictures: CLI `new-ytd` |
+| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove, rename (GUI; CLI `textures --set`, `--set-all`, `--remove`, `--rename`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | empty: GUI, CLI `new-ytd`; from a folder of pictures: CLI |
 | Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
@@ -27,7 +27,7 @@ files. That is not repeated in the table.
 | Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
-| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; not add or remove (GUI; CLI `textures --set`) | pictures and DDS (GUI, CLI) | no |
+| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set` | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |

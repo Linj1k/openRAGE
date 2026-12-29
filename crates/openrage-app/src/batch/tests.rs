@@ -305,6 +305,19 @@ fn a_texture_dictionary_becomes_a_folder_of_dds_images() {
     assert_eq!(sum.converted, 1);
 }
 
+#[test]
+fn textures_named_with_a_dot_do_not_take_each_others_files() {
+    let s = game();
+    let texture = rage_formats::ydr_write::texture_from_rgba("face.1", 4, 4, &[9; 64]).expect("texture");
+    let other = Texture { name: "face.2".into(), ..texture.clone() };
+    let folder = s.0.join("out");
+    std::fs::create_dir_all(&folder).expect("folder");
+    for t in [&texture, &other] {
+        convert::write_texture(&folder, t, TextureFormat::Dds).expect("written");
+    }
+    assert_eq!(s.written(), ["face.1.dds", "face.2.dds"]);
+}
+
 /// An audio container (GTA V layout, unencrypted) with one PCM sound per id: 4 samples at 8 kHz each.
 fn awc_bytes(ids: &[u32]) -> Vec<u8> {
     let mut format = vec![0u8; 24];
