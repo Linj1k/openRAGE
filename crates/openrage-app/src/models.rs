@@ -2070,8 +2070,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
 /// (glasses, hats) stays as it is: there the stand-in means none.
 fn show_whole_bodies(parts: &mut [Part], sizes: &[usize]) {
     const STAND_IN: usize = 40;
-    const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_", "feet_"];
-    for kind in BODY {
+    for kind in gta4_peds::BODY {
         let of_kind = |p: &Part| p.name.starts_with(kind);
         let Some(shown) = parts.iter().position(|p| of_kind(p) && p.visible) else { continue };
         if sizes[parts[shown].drawable] >= STAND_IN {

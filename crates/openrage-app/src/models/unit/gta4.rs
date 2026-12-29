@@ -74,7 +74,9 @@ fn a_missing_picture_is_taken_from_another_skin() {
 fn an_unnamed_copy_of_a_shown_body_part_is_hidden() {
     let mut other = triangle(0);
     other.positions[0][2] = 1.0;
-    let pieces = [("lowr_000_u", triangle(0)), ("ped#81e2e57d", triangle(0)), ("ped#cd9f19fd", other)];
+    let mut beside = triangle(0);
+    beside.positions.iter_mut().for_each(|p| p[1] += 0.5);
+    let pieces = [("lowr_000_u", triangle(0)), ("ped#81e2e57d", beside), ("ped#cd9f19fd", other)];
     let model = LoadedModel::from_drawables(
         pieces.into_iter().map(|(n, m)| (n.to_owned(), drawable(vec![shader(1, &[])], vec![m]))).collect(),
     );

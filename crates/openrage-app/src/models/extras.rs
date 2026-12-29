@@ -122,7 +122,9 @@ fn drawn(body: &Drawable, extras: &[(u32, usize)]) -> (Set, Set) {
     let (mut there, mut signed) = (0, 0);
     for mesh in &body.meshes {
         let shader = body.shaders.get(usize::from(mesh.shader));
-        let sign = shader.is_some_and(|s| s.base_texture().is_some_and(|t| t.to_ascii_lowercase().contains("_sign")));
+        // A picture of several (`mule_signs`), not the one of the whole vehicle (`mule_sign_1`).
+        let is_sign = |name: Option<&str>| name.is_some_and(|t| t.to_ascii_lowercase().contains("_signs"));
+        let sign = shader.is_some_and(|s| is_sign(s.base_texture()) || is_sign(s.overlay_texture()));
         for corners in mesh.indices.as_chunks::<3>().0 {
             let Some((n, _)) = bone_of(mesh, corners[0]).and_then(|b| extras.iter().find(|(_, e)| *e == b)) else {
                 continue;

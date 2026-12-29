@@ -6,6 +6,9 @@ use rage_formats::ytd::TextureDictionary;
 
 use super::Part;
 
+/// What the names of a ped's body parts start with; the others are worn or carried.
+pub(super) const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_", "feet_"];
+
 /// A diffuse picture's name without the skin it is for: `head_diff_000_a_` of `head_diff_000_a_uni`.
 fn without_skin(name: &str) -> Option<&str> {
     let at = name.rfind('_')? + 1;
@@ -27,7 +30,7 @@ pub(super) fn take_other_skins(drawables: &mut [(String, Drawable)], external: &
                 (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
                 _ => false,
             };
-            if let Some(other) = there.iter().filter(same_but_skin).min() {
+            if let Some(other) = there.iter().filter(same_but_skin).min_by_key(|t| t.to_ascii_lowercase()) {
                 found.push((name.to_owned(), (*other).to_owned()));
             }
         }
@@ -41,19 +44,30 @@ pub(super) fn take_other_skins(drawables: &mut [(String, Drawable)], external: &
     }
 }
 
-/// Hides a piece without a known name (`m_y_genstreet_20#81e2e57d`) that has the shape of a shown body part:
-/// both would be drawn at the same place.
+/// Whether `b` is `a`, vertex for vertex, perhaps at another place.
+fn same_shape(a: &[[f32; 3]], b: &[[f32; 3]]) -> bool {
+    const CLOSE: f32 = 0.001;
+    let shift = |(p, q): (&[f32; 3], &[f32; 3])| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let mut shifts = a.iter().zip(b).map(shift);
+    let Some(first) = shifts.next() else { return false };
+    a.len() == b.len() && shifts.all(|s| (0..3).all(|k| (s[k] - first[k]).abs() < CLOSE))
+}
+
+/// Hides a piece without a known name (`m_y_genstreet_20#81e2e57d`, a second pair of legs behind the ped) that
+/// is a copy of a shown body part.
 pub(super) fn hide_copies(drawables: &[(String, Drawable)], parts: &mut [Part]) {
-    let shape = |p: &Part| drawables[p.drawable].1.meshes.iter().flat_map(|m| &m.positions);
-    let copies: Vec<usize> = (0..parts.len())
-        .filter(|&i| {
-            let copy = &parts[i];
-            let of_body = |p: &&Part| p.visible && !p.name.contains('#') && p.transform == copy.transform;
-            copy.visible
-                && copy.name.contains('#')
-                && shape(copy).next().is_some()
-                && parts.iter().filter(of_body).any(|p| shape(p).eq(shape(copy)))
-        })
-        .collect();
-    copies.into_iter().for_each(|i| parts[i].visible = false);
+    let shape = |p: &Part| -> Vec<[f32; 3]> {
+        drawables[p.drawable].1.meshes.iter().flat_map(|m| m.positions.iter().copied()).collect()
+    };
+    let (unnamed, body): (Vec<usize>, Vec<usize>) =
+        (0..parts.len()).filter(|&i| parts[i].visible).partition(|&i| parts[i].name.contains('#'));
+    if unnamed.is_empty() {
+        return;
+    }
+    let is_body = |i: &usize| BODY.iter().any(|kind| parts[*i].name.starts_with(kind));
+    let body: Vec<_> = body.into_iter().filter(is_body).map(|i| shape(&parts[i])).collect();
+    for i in unnamed {
+        let copy = shape(&parts[i]);
+        parts[i].visible = !body.iter().any(|part| same_shape(part, &copy));
+    }
 }
