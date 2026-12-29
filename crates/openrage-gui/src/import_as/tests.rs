@@ -14,6 +14,10 @@ fn a_row_offers_the_way_back_of_its_export() {
     assert_eq!(file("a.gxt2"), Some(ImportAs::Text));
     assert_eq!(file("a.wad"), None, "another game's file");
     assert_eq!(file("a.ytd"), None);
+    let resource = |name: &str| of(&disk, &item(name, ItemKind::Resource));
+    for name in ["nodes1.ynd", "a.ynv", "a.ycd"] {
+        assert_eq!(resource(name), Some(ImportAs::Xml), "{name}");
+    }
     crate::navigate::set_game_label("GTA IV");
     assert_eq!(file("a.wad"), Some(ImportAs::Text));
     assert_eq!(file("a.wpfl"), Some(ImportAs::Text));

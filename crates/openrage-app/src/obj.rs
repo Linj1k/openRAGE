@@ -579,6 +579,10 @@ pub struct Target {
     pub left_out: Vec<String>,
     /// Whether vertices took the bones the file binds them to.
     own_weights: bool,
+    /// RDR2: tags of bones the file binds vertices to and the place's meshes cannot be bound to yet.
+    missing_bones: std::collections::BTreeSet<u16>,
+    /// RDR2: joints of the file with vertices that are named after no bone.
+    unknown_joints: std::collections::BTreeSet<String>,
     /// (OBJ material name, material)
     pub materials: Vec<(String, NewMaterial)>,
     /// Materials whose texture was not used: their shader takes none, so
@@ -607,6 +611,8 @@ impl Target {
             not_here: Vec::new(),
             left_out: Vec::new(),
             own_weights: false,
+            missing_bones: Default::default(),
+            unknown_joints: Default::default(),
             materials: Vec::new(),
             textures_kept: Vec::new(),
             parts: Vec::new(),

@@ -700,6 +700,20 @@ pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, 
     write_drawable_for(out, drawable, bones, None)
 }
 
+/// Refuses a drawable without models or shaders, or with a model on a bone beyond the skeleton's `bones`.
+fn check_complete(drawable: &Drawable, bones: usize) -> Result<(), ResourceError> {
+    if drawable.lods.iter().all(Vec::is_empty) {
+        return Err(bad("the drawable has no model in any detail level"));
+    }
+    if drawable.shaders.is_empty() {
+        return Err(bad("the drawable has no shaders"));
+    }
+    if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
+        return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
+    }
+    Ok(())
+}
+
 /// Like [`write_drawable`] for a drawable whose models move with the `bones`
 /// bones of a skeleton, its own or one that is there already. Shader slots that
 /// name a texture of `dictionary` point at it; without one the drawable's own
@@ -710,15 +724,7 @@ pub(super) fn write_drawable_for(
     bones: usize,
     dictionary: Option<&Dictionary>,
 ) -> Result<u64, ResourceError> {
-    if drawable.lods.iter().all(Vec::is_empty) {
-        return Err(bad("the drawable has no model in any detail level"));
-    }
-    if drawable.shaders.is_empty() {
-        return Err(bad("the drawable has no shaders"));
-    }
-    if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
-        return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
-    }
+    check_complete(drawable, bones)?;
     let at = out.add(&[0u8; ROOT_SIZE]);
     let own;
     let dictionary = match dictionary {

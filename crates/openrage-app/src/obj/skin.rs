@@ -1,7 +1,7 @@
 //! What the vertices of a model file move with: the bone weights it brings (glTF), put on the template's
 //! bones by name, and the rigid pieces of models whose meshes stand on bones.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rage_formats::drawable::Skeleton;
 use rage_formats::math::{self, Mat4};
@@ -36,6 +36,9 @@ pub(super) struct Rig {
     pub(super) nearest: Option<Weights>,
     /// RDR2: what the blend indices of each shader's meshes stand for; without it they are skeleton bones.
     pub(super) slots: Option<HashMap<u16, BoneSlots>>,
+    /// RDR2: the shaders of cloth the game simulates. What their vertices hold are no bone weights, so those of a
+    /// file (an export has some that fit the body) do not take their place.
+    pub(super) cloth: Vec<u16>,
 }
 
 /// The shaders of a place whose meshes bend with several bones, though its others are fixed.
@@ -114,9 +117,12 @@ fn on_skeleton(vertex: &Blend, bones: &[Option<u16>]) -> Option<Blend> {
 }
 
 /// `blend` in the indices of an RDR2 geometry. A bone its meshes cannot be bound to gives way to its nearest
-/// parent they can.
-fn in_slots(blend: &Blend, slots: &BoneSlots, skeleton: &Skeleton) -> Blend {
-    let index = |mut bone: usize| -> u16 {
+/// parent they can; `missing` gets its tag.
+fn in_slots(blend: &Blend, slots: &BoneSlots, skeleton: &Skeleton, missing: &mut BTreeSet<u16>) -> Blend {
+    let mut index = |mut bone: usize| -> u16 {
+        if let Some(b) = skeleton.bones.get(bone).filter(|b| slots.by_tag && !slots.bones.contains(&b.tag)) {
+            missing.insert(b.tag);
+        }
         for _ in 0..skeleton.bones.len().max(1) {
             let Some(b) = skeleton.bones.get(bone) else { break };
             let id = if slots.by_tag { b.tag } else { bone as u16 };
@@ -136,7 +142,9 @@ fn in_slots(blend: &Blend, slots: &BoneSlots, skeleton: &Skeleton) -> Blend {
 impl Target {
     /// Gives a place without bones of its own the skeleton it is worn on.
     pub(super) fn wear(&mut self, skeleton: &Skeleton) {
-        if let Some(rig) = self.rig.as_mut().filter(|r| r.skeleton.bones.is_empty()) {
+        // Bones said by number are not those of the skeleton it is worn on.
+        let by_number = |r: &Rig| r.slots.as_ref().is_some_and(|s| s.values().any(|s| !s.by_tag));
+        if let Some(rig) = self.rig.as_mut().filter(|r| r.skeleton.bones.is_empty() && !by_number(r)) {
             rig.skeleton = skeleton.clone();
         }
     }
@@ -204,8 +212,9 @@ impl Target {
         let nearest = |i: usize| rig.nearest.as_ref().map_or_else(Blend::default, |w| w.nearest(m.positions[i]));
         let blend = own.into_iter().enumerate().map(|(i, b)| b.unwrap_or_else(|| nearest(i)));
         let slots = rig.slots.as_ref().map(|s| s.get(&shader));
+        let missing = &mut self.missing_bones;
         let blend = match slots {
-            Some(Some(slots)) => blend.map(|b| in_slots(&b, slots, &rig.skeleton)).collect(),
+            Some(Some(slots)) => blend.map(|b| in_slots(&b, slots, &rig.skeleton, missing)).collect(),
             Some(None) => Vec::new(),
             None => blend.collect(),
         };
@@ -213,9 +222,9 @@ impl Target {
     }
 
     /// Per vertex the bones of the skeleton the file binds it to, where it does.
-    fn own_blends(&self, m: &ObjMesh, shader: u16) -> Vec<Option<Blend>> {
+    fn own_blends(&mut self, m: &ObjMesh, shader: u16) -> Vec<Option<Blend>> {
         let Some(rig) = &self.rig else { return Vec::new() };
-        if m.skin.vertices.len() != m.positions.len() || rig.skeleton.bones.is_empty() {
+        if m.skin.vertices.len() != m.positions.len() || rig.skeleton.bones.is_empty() || rig.cloth.contains(&shader) {
             return Vec::new();
         }
         let bones: Vec<Option<u16>> =
@@ -224,6 +233,10 @@ impl Target {
         if rig.slots.as_ref().is_none_or(|s| !s.contains_key(&shader)) {
             return own;
         }
+        let used =
+            m.skin.vertices.iter().flat_map(|v| (0..4).filter(|&k| v.weights[k] > NO_WEIGHT).map(|k| v.bones[k]));
+        let unknown = used.map(usize::from).filter(|&j| bones.get(j).is_some_and(Option::is_none));
+        self.unknown_joints.extend(unknown.map(|j| m.skin.joints[j].clone()));
         // RDR2: a file says four of up to eight weights, and has bones that only the part knows (of its hair) on
         // the ped's nearest one: the original's stay unless the file has others.
         let own: Vec<_> = own.into_iter().map(|b| b.map(whole)).collect();

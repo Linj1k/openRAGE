@@ -260,6 +260,10 @@ wird nichts gerendert.
   (`blank`) oder fehlt ihr Bild, kommt die erste Livery aus den Mod-Teilen (`…_livery1`).
   Beides macht der gemeinsame Modell-Lader (`models::livery`), also auch der Viewer und
   die CLI; der Index entsteht mit dem der Mod-Teile (`vehicle_mods`).
+- GTA IV: Schilder, Aufkleber und Rost liegen als zweite Lackebene (`TextureSampler2` von
+  `gta_vehicle_paint3`, zweiter UV-Satz) auf dem Lack. Gibt es mehrere (`mule_sign_1` bis
+  `_4`), wählt das Spiel eines für das ganze Fahrzeug; gezeigt wird das erste, die übrigen
+  stehen in der Livery-Auswahl des Viewers.
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
 - Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den

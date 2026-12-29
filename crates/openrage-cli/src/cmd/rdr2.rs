@@ -53,6 +53,10 @@ struct Tally {
     /// Fragment children with meshes (wheels) and cloths.
     parts: usize,
     cloths: usize,
+    /// Models whose own textures were written and read back, those textures, and models a larger one fitted into.
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
     lines: Vec<String>,
 }
 /// Parses a texture dictionary and decodes all its textures; returns how many.
@@ -124,8 +128,27 @@ fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<u
     }
     Ok(rage_formats::ldb::parse(&res).map_err(|err| err.to_string())?.len())
 }
+/// Writes the container's plain sounds anew (which must give the same file), then new audio for its first sound
+/// (which must change nothing else; the writer reads its result again). Gives the number of plain sounds, and
+/// whether the file was the same to the byte.
+fn check_new_audio(awc: &rage_formats::awc::Awc) -> Result<(usize, bool), String> {
+    use rage_formats::awc::{NewSound, Pcm};
+    let Some(first) = awc.sounds.first() else { return Ok((0, true)) };
+    let plain = awc.check_rewrite_rdr2().map_err(|err| err.to_string())?;
+    let samples = (0..first.samples.min(48_000)).map(|i| ((i % 100) as i16 - 50) * 300).collect();
+    let pcm = Pcm { sample_rate: 24_000, channels: 1, samples };
+    awc.with_sounds_rdr2(&[NewSound::new(first.id, &pcm)]).map_err(|err| format!("new audio: {err}"))?;
+    Ok(plain)
+}
+/// What a check of an audio container found: its sounds and their seconds; with `--rebuild`, its plain sounds, and
+/// whether the file written with them is the same.
+struct AudioFound {
+    sounds: usize,
+    seconds: f32,
+    rebuilt: Option<(usize, bool)>,
+}
 /// Decodes every sound of an audio container; `None` when it is not one.
-fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f32)>, String> {
+fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<Option<AudioFound>, String> {
     let data = rpf.read(e).map_err(|err| err.to_string())?;
     if !data.starts_with(b"ADAT") {
         return Ok(None);
@@ -133,13 +156,14 @@ fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f
     let awc = rage_formats::awc::Awc::parse_rdr2(data).map_err(|err| err.to_string())?;
     if awc.stream_format.is_some() {
         let pcm = awc.decode_stream().map_err(|err| err.to_string())?;
-        return Ok(Some((1, pcm.duration_secs())));
+        return Ok(Some(AudioFound { sounds: 1, seconds: pcm.duration_secs(), rebuilt: None }));
     }
+    let rebuilt = if rebuild { Some(check_new_audio(&awc)?) } else { None };
     let mut secs = 0.0;
     for i in 0..awc.sounds.len() {
         secs += awc.decode_sound(i).map_err(|err| format!("sound {:08x}: {err}", awc.sounds[i].id))?.duration_secs();
     }
-    Ok(Some((awc.sounds.len(), secs)))
+    Ok(Some(AudioFound { sounds: awc.sounds.len(), seconds: secs, rebuilt }))
 }
 /// Indentation and name of the entry a message belongs to.
 struct At<'a> {
@@ -210,15 +234,20 @@ fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, reb
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t: &mut Tally) {
     // Audio containers have no extension (their hash covers the path).
     if !(e.ext_id == 0xFF && !e.is_resource) {
         return;
     }
-    match check_audio(rpf, e) {
-        Ok(Some((sounds, secs))) => {
-            t.textures += sounds;
-            t.triangles += secs.round() as usize;
+    match check_audio(rpf, e, checks.rebuild) {
+        Ok(Some(found)) => {
+            t.textures += found.sounds;
+            t.triangles += found.seconds.round() as usize;
+            if let Some((plain, same)) = found.rebuilt {
+                t.resources += 1;
+                t.parts += plain;
+                t.identical += usize::from(same);
+            }
         }
         Ok(None) => {}
         Err(err) => t.fail(at, err),
@@ -263,20 +292,6 @@ fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resour
             .with_context(|| format!("{template} is not a resource file"));
     }
     Ok(openrage_app::obj::replace::source(game_dir, None, template, false)?.resource)
-}
-
-/// `openrage xml <file.ycd>`: a Red Dead Redemption 2 clip dictionary as the XML `ycd-write` reads.
-pub(crate) fn cmd_ycd_xml(game_dir: &Path, path: &str, out: Option<&Path>) -> Result<()> {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let stem = name.get(..name.len().saturating_sub(4)).unwrap_or(name);
-    let xml = rage_formats::ycd_write::to_xml(&ycd_template(game_dir, path)?, stem)?;
-    let Some(file) = out else {
-        outln!("{}", xml.trim_end());
-        return Ok(());
-    };
-    fs::write(file, &xml).with_context(|| format!("writing {}", file.display()))?;
-    outln!("Wrote {} ({})", file.display(), human(xml.len() as u64));
-    Ok(())
 }
 
 /// The XML's content, the dictionary named after the file it is written to.
@@ -498,6 +513,9 @@ fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: 
     }
 }
 fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
+    if rebuild && e.is_resource && scan_model_textures(rpf, e, at, t) {
+        return;
+    }
     if !(e.ext_id == 5 && e.is_resource) {
         return;
     }
@@ -512,6 +530,26 @@ fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, 
         }
         Err(err) => t.fail(at, err),
     }
+}
+
+/// Checks the writer of the textures inside a model; `false` when the entry is no model.
+fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) -> bool {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let Some(ext) = openrage_app::textures::gta5_model_ext(&name) else { return false };
+    let check = rpf
+        .read_resource(e)
+        .map_err(anyhow::Error::from)
+        .and_then(|res| openrage_app::rdr2::textures::check_model_writer(&res, ext));
+    match check {
+        Ok(Some(c)) => {
+            t.models_with_textures += 1;
+            t.model_textures += c.textures;
+            t.models_grown += usize::from(c.grown);
+        }
+        Ok(None) => {}
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+    true
 }
 
 /// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
@@ -530,7 +568,7 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
     } else if checks.collisions {
         scan_collisions(rpf, e, at, t, (list, checks.rebuild));
     } else if checks.audio {
-        scan_audio(rpf, e, at, t);
+        scan_audio(rpf, e, checks, at, t);
     } else if checks.meta {
         scan_meta_file(rpf, e, checks.rebuild, at, t);
     } else if checks.models {
@@ -640,6 +678,9 @@ struct Totals {
     unreadable: usize,
     parts: usize,
     cloths: usize,
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
 }
 
 impl Totals {
@@ -659,6 +700,9 @@ impl Totals {
         self.unreadable += t.unreadable;
         self.parts += t.parts;
         self.cloths += t.cloths;
+        self.models_with_textures += t.models_with_textures;
+        self.model_textures += t.model_textures;
+        self.models_grown += t.models_grown;
     }
 }
 
@@ -681,6 +725,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
         outln!(
             "{identical} dictionaries written in place, anew, and with textures added, removed and resized, \
              each read back as written ({unreadable} in GTA V's layout not checked)"
+        );
+        outln!(
+            "{} models with {} textures of their own: written over themselves, with other pixels, smaller and \
+             (in {}) larger, all else unchanged",
+            t.models_with_textures,
+            t.model_textures,
+            t.models_grown
         );
     }
     if checks.models {
@@ -708,6 +759,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);
+        if checks.rebuild {
+            outln!(
+                "{} containers written with their own {parts} plain sounds ({identical} the same to the byte, the \
+                 others but for the rounding of peak values), then with new audio for a sound, all else unchanged",
+                t.resources
+            );
+        }
     }
     if checks.collisions && checks.rebuild {
         outln!(

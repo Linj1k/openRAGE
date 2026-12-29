@@ -82,7 +82,7 @@ pub struct LoadedModel {
     pub paints: Vec<crate::assets::paint::Paint>,
     /// The combination of [`Self::paints`] the default look shows.
     pub paint: Option<usize>,
-    /// The pictures a GTA V vehicle's livery layer can show, and which it shows.
+    /// The pictures a vehicle's livery layer can show (GTA IV and V), and which it shows.
     pub liveries: Liveries,
 }
 
@@ -1509,27 +1509,30 @@ fn missing_textures(drawables: &[(String, Drawable)], external: &[(String, Textu
 /// may differ, as in the story characters' components), so they are mapped
 /// by bone tag; cloth meshes are bound to the body.
 fn fit_to_skeleton(drawables: &mut [(String, Drawable)], skeleton: &drawable::Skeleton) {
-    for (_, d) in drawables.iter_mut() {
-        if let Some(own) = &d.skeleton {
-            // A bone the main skeleton lacks (RDR2's facial bones) follows its
-            // nearest ancestor that it has, else the head.
-            let head = skeleton.find_name("SKEL_Head");
-            let map: Vec<u16> = (0..own.bones.len())
-                .map(|i| bones::known_ancestor(skeleton, own, Some(i)).unwrap_or(head.unwrap_or(i) as u16))
-                .collect();
-            if map.iter().enumerate().any(|(i, &m)| i as u16 != m) {
-                // Meshes that name their bones by tag are bound below.
-                for mesh in d.meshes.iter_mut().filter(|m| m.bone_tags.is_empty()) {
-                    for b in &mut mesh.bone_indices {
-                        *b = b.map(|i| map.get(i as usize).copied().unwrap_or(i));
-                    }
+    drawables.iter_mut().for_each(|(_, d)| fit_drawable(d, skeleton));
+}
+
+/// [`fit_to_skeleton`] for one drawable.
+pub(crate) fn fit_drawable(d: &mut Drawable, skeleton: &drawable::Skeleton) {
+    if let Some(own) = &d.skeleton {
+        // A bone the main skeleton lacks (RDR2's facial bones) follows its
+        // nearest ancestor that it has, else the head.
+        let head = skeleton.find_name("SKEL_Head");
+        let map: Vec<u16> = (0..own.bones.len())
+            .map(|i| bones::known_ancestor(skeleton, own, Some(i)).unwrap_or(head.unwrap_or(i) as u16))
+            .collect();
+        if map.iter().enumerate().any(|(i, &m)| i as u16 != m) {
+            // Meshes that name their bones by tag are bound below.
+            for mesh in d.meshes.iter_mut().filter(|m| m.bone_tags.is_empty()) {
+                for b in &mut mesh.bone_indices {
+                    *b = b.map(|i| map.get(i as usize).copied().unwrap_or(i));
                 }
             }
         }
-        bind_by_tags(d, skeleton);
-        bind_cloth(d, skeleton);
-        bind_pinned(d, skeleton);
     }
+    bind_by_tags(d, skeleton);
+    bind_cloth(d, skeleton);
+    bind_pinned(d, skeleton);
 }
 
 /// The bone of `skeleton` that shows what a part binds to `tag`; `own` is the part's skeleton.
@@ -1563,7 +1566,7 @@ fn bind_by_tags(d: &mut Drawable, skeleton: &drawable::Skeleton) {
 /// Shaders of ped meshes the game moves by cloth simulation (skirts, coats).
 /// Their blend weights are not skinning data, so skinning them as such tears
 /// them into spikes.
-fn is_cloth_shader(hash: u32) -> bool {
+pub(crate) fn is_cloth_shader(hash: u32) -> bool {
     matches!(rage_formats::shaders::name(hash), Some("ped_cloth" | "ped_cloth_enveff"))
 }
 
@@ -1916,7 +1919,9 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
     if lower.ends_with(".wdd") {
         gta4_mark_heads(&mut drawables, &external);
     }
-    Ok(assembled_model((drawables, parts), external, skeleton))
+    livery::put_first_sign(&mut drawables);
+    let liveries = livery::find(&drawables, &external);
+    Ok(LoadedModel { liveries, ..assembled_model((drawables, parts), external, skeleton) })
 }
 
 fn gta4_textures(
@@ -2241,7 +2246,10 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     let mut drawables = rdr2_drawables(&res, &name, &lower, &stem)?;
     // A ped's parts (".ydd" of a metaped) are bound to its base skeleton,
     // kept in a fragment of its own; they then stand on one spot.
-    let base = (lower.ends_with(".ydd")).then(|| rdr2_base_skeleton(rpf, &stem)).flatten();
+    let mut base = (lower.ends_with(".ydd")).then(|| rdr2_base_skeleton(rpf, &stem)).flatten();
+    if let (Some(sk), Some(game)) = (&mut base, crate::rdr2::game_folder(rpf.path())) {
+        add_used_face_rig(&game, sk, &drawables);
+    }
     if let Some(sk) = &base {
         fit_to_skeleton(&mut drawables, sk);
     }
@@ -2549,10 +2557,7 @@ fn ped_skeleton(
     // Human heads name face bones the base skeletons lack: add them from
     // the one face rig the game has.
     let base = base.map(|mut sk| {
-        if let Some(rig) = rdr2_face_rig(game) {
-            let wanted = |t: u16| drawables.iter().any(|(_, d)| d.meshes.iter().any(|m| m.bone_tags.contains(&t)));
-            add_face_rig(&mut sk, &rig, wanted);
-        }
+        add_used_face_rig(game, &mut sk, drawables);
         sk
     });
     if let Some(sk) = &base {
@@ -2676,6 +2681,28 @@ fn rdr2_face_rig(game: &Path) -> Option<drawable::Skeleton> {
         c.insert(game.to_path_buf(), rig.clone());
     }
     rig
+}
+
+/// Adds the face bones the drawables' meshes name and `skeleton` lacks.
+fn add_used_face_rig(game: &Path, skeleton: &mut drawable::Skeleton, drawables: &[(String, Drawable)]) {
+    if let Some(rig) = rdr2_face_rig(game) {
+        let used = |t: u16| drawables.iter().any(|(_, d)| d.meshes.iter().any(|m| m.bone_tags.contains(&t)));
+        add_face_rig(skeleton, &rig, used);
+    }
+}
+
+/// `skeleton` with the bones of RDR2's face rig, if a model file binds vertices to one of them that it lacks
+/// (`joints`: the names of the file's).
+pub(crate) fn with_named_face_bones<'a>(
+    game: &Path,
+    skeleton: &drawable::Skeleton,
+    mut joints: impl Iterator<Item = &'a str>,
+) -> Option<drawable::Skeleton> {
+    let missing = joints.any(|j| j.starts_with("FACIAL_") && skeleton.find_name(j).is_none());
+    let rig = missing.then(|| rdr2_face_rig(game)).flatten()?;
+    let mut out = skeleton.clone();
+    add_face_rig(&mut out, &rig, |_| true);
+    Some(out)
 }
 
 /// Adds the bones of a face rig the skeleton lacks (when the parts use one
@@ -2859,7 +2886,33 @@ fn rdr2_base_skeleton_in(game: &Path, stem: &str) -> Option<drawable::Skeleton> 
             }
         }
     }
-    None
+    // A story character's part is named after its ped (`cs_mp_gus_macmillan_ms1_belt_000`), the others only say
+    // whom they fit (`uppertorso_mr1_018`).
+    let of_ped =
+        crate::metaped::peds(game).ok().and_then(|peds| ped_of_part(&peds, &tokens).map(crate::metaped::base_fragment));
+    let base = of_ped.or_else(|| tokens.iter().find_map(|t| base_of_build(t)).map(str::to_owned))?;
+    rooted_skeleton(&frags, &base).flatten()
+}
+
+/// The ped whose name a part's file name (in words) begins with; the longest if there are several.
+fn ped_of_part<'a>(peds: &'a [crate::metaped::Ped], tokens: &[&str]) -> Option<&'a crate::metaped::Ped> {
+    let words = |p: &crate::metaped::Ped| p.name.split('_').count();
+    let begins = |p: &&crate::metaped::Ped| {
+        words(p) > 1 && p.name.split('_').zip(tokens).filter(|(a, b)| a.eq_ignore_ascii_case(b)).count() == words(p)
+    };
+    peds.iter().filter(begins).max_by_key(|p| words(p))
+}
+
+/// The base skeleton of the peds a part fits, by the word its name has for them. Which word goes with which
+/// skeleton is what the game's own outfits say.
+fn base_of_build(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "mr1" | "ms1" | "mt1" | "mf1" | "mu1" => "meta_base_male.yft",
+        "fr1" | "fs1" | "tr1" | "ff1" => "meta_base_female.yft",
+        "hr1" => "meta_base_horse_01.yft",
+        "gr1" => "meta_base_tween.yft",
+        _ => return None,
+    })
 }
 
 /// The skeleton of the base fragment `name` if the archive has it and it has a root;

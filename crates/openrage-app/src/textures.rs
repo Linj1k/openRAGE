@@ -14,6 +14,7 @@ use crate::install::{Op, apply_at};
 use crate::rdr2;
 
 mod folder;
+pub mod particles;
 pub use folder::{NewDictionary, PICTURE_EXTENSIONS, new_rdr2_dictionary};
 
 /// Applies texture edits to the `.ytd` (GTA IV: `.wtd`) at `vpath` (as the
@@ -42,7 +43,7 @@ fn edit_node(node: Node, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
     match node {
         Node::Rpf8File(rpf, i) => rdr2::textures::edit_packed(rpf, i, vpath, edits),
         Node::PlainFile(path) => {
-            rdr2::textures::edit_replaced(&path, edits).and_then(|r| r.with_context(|| not_in_archive(vpath)))
+            rdr2::textures::edit_replaced(&path, vpath, edits).and_then(|r| r.with_context(|| not_in_archive(vpath)))
         }
         Node::Gta4File(archive, id) => edit_gta4(archive, id, vpath, edits),
         Node::ArchiveFile(rpf, id) => edit_gta5(rpf, id, vpath, edits),
@@ -79,6 +80,9 @@ pub(crate) fn loose_resource(path: &Path) -> Result<rage_resource::Resource> {
 pub fn loose_dictionary(path: &Path) -> Result<rage_formats::ytd::TextureDictionary> {
     let name = path.to_string_lossy();
     let res = loose_resource(path)?;
+    if is_particles(&name) {
+        return rage_formats::ypt::parse(&res)?.textures.with_context(|| format!("{name} has no textures"));
+    }
     if gta5_model_ext(&name).is_some() {
         return gta5_model_textures(&res, &name).with_context(|| format!("{name} has no textures of its own"));
     }
@@ -111,6 +115,9 @@ fn edit_gta5(rpf: Arc<rage_rpf::Rpf7>, id: rage_rpf::EntryId, vpath: &str, edits
         bail!("{vpath} is not a resource")
     };
     let res = rpf.read_resource(id)?;
+    if is_particles(vpath) {
+        return particles::edit(&res, vpath, (system_flags, graphics_flags), edits);
+    }
     let Some(ext) = gta5_model_ext(vpath) else {
         let dict = rage_formats::ytd::parse(&res).context("reading the texture dictionary")?;
         return Ok(ytd_write::apply(&res, system_flags, graphics_flags, &dict, edits)?);
@@ -121,6 +128,11 @@ fn edit_gta5(rpf: Arc<rage_rpf::Rpf7>, id: rage_rpf::EntryId, vpath: &str, edits
         bail!("{vpath} has no textures of its own");
     }
     Ok(rage_formats::model_textures::apply(&res, system_flags, graphics_flags, enhanced, &dicts, edits)?)
+}
+
+/// Whether `vpath` names a particle dictionary (`.ypt`).
+pub fn is_particles(vpath: &str) -> bool {
+    vpath.to_ascii_lowercase().ends_with(".ypt")
 }
 
 /// The textures of a GTA VI dictionary (`.#td`).
@@ -136,7 +148,7 @@ pub fn gta5_model_ext(vpath: &str) -> Option<&str> {
 }
 
 /// Whether `vpath` names a model that can carry textures of its own
-/// (GTA IV `.wdr`; GTA V `.ydr`, `.yft`, `.ydd`).
+/// (GTA IV `.wdr`; GTA V and Red Dead Redemption 2 `.ydr`, `.yft`, `.ydd`).
 pub fn is_model(vpath: &str) -> bool {
     is_gta4_model(vpath) || gta5_model_ext(vpath).is_some()
 }
@@ -145,9 +157,23 @@ pub fn is_model(vpath: &str) -> bool {
 /// name once).
 pub fn gta5_model_textures(res: &rage_resource::Resource, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
     let (enhanced, dicts) = rage_formats::drawable::embedded_texture_dicts(res, gta5_model_ext(vpath)?).ok()?;
+    merged(dicts.into_iter().filter_map(|d| rage_formats::ytd::parse_at(res, d, enhanced).ok()))
+}
+
+/// The textures of a Red Dead Redemption 2 dictionary, or those a model (`.ydr`, `.yft`, `.ydd`) carries.
+/// `None` when it cannot be read, or the model has none.
+pub fn rdr2_textures(res: &rage_resource::Resource, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
+    let Some(ext) = gta5_model_ext(vpath) else { return rage_formats::ytd::parse_rdr2(res).ok() };
+    let dicts = rage_formats::drawable::embedded_texture_dicts_rdr2(res, ext).ok()?;
+    merged(dicts.into_iter().filter_map(|d| rage_formats::ytd::parse_rdr2_at(res, d).ok()))
+}
+
+/// The textures of all these lists as one, each name once.
+fn merged(
+    dicts: impl Iterator<Item = rage_formats::ytd::TextureDictionary>,
+) -> Option<rage_formats::ytd::TextureDictionary> {
     let mut merged: Option<rage_formats::ytd::TextureDictionary> = None;
-    for d in dicts {
-        let Ok(dict) = rage_formats::ytd::parse_at(res, d, enhanced) else { continue };
+    for dict in dicts {
         match &mut merged {
             None => merged = Some(dict),
             Some(m) => {
@@ -244,8 +270,10 @@ pub fn existing_texture(
 
 fn dictionary_of(node: Node, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
     match node {
-        Node::Rpf8File(rpf, i) => rpf8_dictionary(&rpf, i),
-        Node::PlainFile(path) => plain_dictionary(&path),
+        Node::Rpf8File(rpf, i) => rdr2_textures(&rpf.read_resource(rpf.entries()?.get(i)?).ok()?, vpath),
+        Node::PlainFile(path) => {
+            rdr2_textures(&rage_rpf::rpf8::parse_resource_file(&std::fs::read(path).ok()?)?, vpath)
+        }
         Node::Gta4File(archive, id) => {
             gta4_dictionary(&rage_resource::Resource::from_rsc5(&archive.read(id).ok()?).ok()?, vpath)
         }
@@ -255,24 +283,18 @@ fn dictionary_of(node: Node, vpath: &str) -> Option<rage_formats::ytd::TextureDi
     }
 }
 
-fn rpf8_dictionary(rpf: &rage_rpf::rpf8::Rpf8, index: usize) -> Option<rage_formats::ytd::TextureDictionary> {
-    rdr2_dictionary(&rpf.read_resource(rpf.entries()?.get(index)?).ok()?)
-}
-
-fn plain_dictionary(path: &Path) -> Option<rage_formats::ytd::TextureDictionary> {
-    rdr2_dictionary(&rage_rpf::rpf8::parse_resource_file(&std::fs::read(path).ok()?)?)
-}
-
-fn rdr2_dictionary(res: &rage_resource::Resource) -> Option<rage_formats::ytd::TextureDictionary> {
-    rage_formats::ytd::parse_rdr2(res).ok()
-}
-
 fn gta4_dictionary(res: &rage_resource::Resource, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
     if is_gta4_model(vpath) { gta4_model_textures(res) } else { rage_formats::ytd::parse_gta4(res).ok() }
 }
 
 fn gta5_dictionary(res: &rage_resource::Resource, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
-    if gta5_model_ext(vpath).is_some() { gta5_model_textures(res, vpath) } else { rage_formats::ytd::parse(res).ok() }
+    if is_particles(vpath) {
+        rage_formats::ypt::parse(res).ok()?.textures
+    } else if gta5_model_ext(vpath).is_some() {
+        gta5_model_textures(res, vpath)
+    } else {
+        rage_formats::ytd::parse(res).ok()
+    }
 }
 
 /// Whether a new texture of this name holds colour (stored as sRGB): normal and material maps, which the
@@ -369,17 +391,17 @@ fn model_signature(res: &rage_resource::Resource, ext: &str) -> Result<Vec<Strin
         }
         _ => drawable::parse_ydd(res)?.into_iter().map(|(_, d)| d).collect(),
     };
-    Ok(drawables
-        .iter()
-        .map(|d| {
-            let meshes: Vec<String> =
-                d.meshes.iter().map(|m| format!("{}/{}/{}", m.positions.len(), m.indices.len(), m.shader)).collect();
-            let shaders: Vec<String> =
-                d.shaders.iter().map(|s| format!("{:08x}:{}", s.name_hash, s.textures.join(","))).collect();
-            let bones = d.skeleton.as_ref().map_or(0, |s| s.bones.len());
-            format!("{} | {} | {bones}", meshes.join(" "), shaders.join(" "))
-        })
-        .collect())
+    Ok(drawables.iter().map(signature_of).collect())
+}
+
+/// Meshes, shaders and bone count of one drawable, to compare it.
+fn signature_of(d: &rage_formats::drawable::Drawable) -> String {
+    let meshes: Vec<String> =
+        d.meshes.iter().map(|m| format!("{}/{}/{}", m.positions.len(), m.indices.len(), m.shader)).collect();
+    let shaders: Vec<String> =
+        d.shaders.iter().map(|s| format!("{:08x}:{}", s.name_hash, s.textures.join(","))).collect();
+    let bones = d.skeleton.as_ref().map_or(0, |s| s.bones.len());
+    format!("{} | {} | {bones}", meshes.join(" "), shaders.join(" "))
 }
 
 type TextureKey = (String, u32, u32, u32, u32, Vec<u8>);

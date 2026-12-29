@@ -352,8 +352,8 @@ impl Editor<'_> {
     }
 
     /// The appended system pages. The pages-info block (if any) lists every
-    /// page, so it grows with them: iterate to a fixed point. Returns the
-    /// pages and the final guess of the total page count.
+    /// page, so it grows with them. Returns the pages and the page count the
+    /// block has room for.
     fn system_pages(
         &self,
         system_flags: u32,
@@ -362,20 +362,14 @@ impl Editor<'_> {
         sys_blocks: &[usize],
         pages_info: u64,
     ) -> Result<(pages::Appended, u32), ResourceError> {
-        let mut guess = sys_pages + gfx_count + 1;
-        loop {
+        pages::append_listing(sys_pages, gfx_count, |room| {
             let mut sizes: Vec<(u64, u64)> =
                 sys_blocks.iter().map(|&b| (self.blocks[b].data.len() as u64, self.blocks[b].align)).collect();
             if pages_info != 0 {
-                sizes.push((16 + 8 * guess as u64, 16));
+                sizes.push((16 + 8 * room as u64, 16));
             }
-            let sys = pages::append(system_flags, gfx_count, &sizes)?;
-            let total = pages::Pages::from_flags(sys.flags).count() + gfx_count;
-            if pages_info == 0 || total == guess {
-                return Ok((sys, guess));
-            }
-            guess = total;
-        }
+            pages::append(system_flags, gfx_count, &sizes)
+        })
     }
 
     /// Copies the blocks to their addresses and fills in the pointers.
@@ -402,13 +396,13 @@ impl Editor<'_> {
         let gfx_count = pages::Pages::from_flags(gfx.flags).count();
         let pages_info = self.out.u64(Resource::ROOT + 0x08).unwrap_or(0);
         let mut sys_blocks: Vec<usize> = (0..self.blocks.len()).filter(|&b| !self.blocks[b].graphics).collect();
-        let (sys, guess) = self.system_pages(system_flags, gfx_count, sys_pages, &sys_blocks, pages_info)?;
+        let (sys, room) = self.system_pages(system_flags, gfx_count, sys_pages, &sys_blocks, pages_info)?;
         let sys_count = pages::Pages::from_flags(sys.flags).count();
         if pages_info != 0 {
             let mut info = self.out.bytes(pages_info, 16)?.to_vec();
             info[8] = sys_count as u8;
             info[9] = gfx_count as u8;
-            info.resize(16 + 8 * guess as usize, 0);
+            info.resize(16 + 8 * room as usize, 0);
             self.blocks.push(NewBlock { graphics: false, data: info, align: 16, texture: None });
             sys_blocks.push(self.blocks.len() - 1);
             self.fixups.push((At::Address(Resource::ROOT + 0x08), At::Block(self.blocks.len() - 1, 0)));

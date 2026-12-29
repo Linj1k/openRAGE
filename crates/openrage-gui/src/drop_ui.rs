@@ -90,6 +90,10 @@ impl Pending {
 const GTA6_GAME: &str = "OpenRAGE never changes GTA VI's own files.";
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
 
+/// Files whose path is not known are listed in the folder `hash`.
+const RDR2_UNNAMED: &str =
+    "The real path of this file is not known, and Lenny's Mod Loader finds replacements by their path.";
+
 /// The overlay folder's own path below `vpath`, if `vpath` lies in it (`mods/x64/data` → `x64/data`).
 pub(crate) fn strip_overlay(vpath: &str, overlay: &str) -> Option<String> {
     let segs: Vec<&str> = vpath.split('/').filter(|s| !s.is_empty()).collect();
@@ -169,6 +173,9 @@ fn archive_offer(game: &GameKind, vpath: &str, mods_shown: &str) -> Offer {
             game.overlay
         );
         return Offer { here: ok(vpath, here), mods: refused(mods_shown, &reason) };
+    }
+    if game.game == openrage_app::batch::Game::Rdr2 && vpath.split('/').any(|s| s.eq_ignore_ascii_case("hash")) {
+        return Offer { here: ok(vpath, here), mods: refused(mods_shown, RDR2_UNNAMED) };
     }
     let here = if game.game == openrage_app::batch::Game::Gta6 { refused(vpath, GTA6_GAME) } else { ok(vpath, here) };
     Offer { here, mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
