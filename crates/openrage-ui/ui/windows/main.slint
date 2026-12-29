@@ -4554,7 +4554,7 @@ export component AppWindow inherits Window {
     }
 
     // Text prompt (rename, new folder)
-    if root.prompt-visible: Dialog {
+    if root.prompt-visible: prompt := Dialog {
         title: root.prompt-title;
         panel-width: 460px;
         panel-height: 190px;
@@ -4577,7 +4577,17 @@ export component AppWindow inherits Window {
                 clicked => { root.prompt-accepted(root.prompt-value); }
             }
         }
-        init => { prompt-edit.focus(); }
+        // Not in `init`, where the dialog takes the focus itself.
+        property <bool> focused;
+        Timer {
+            interval: 1ms;
+            running: !prompt.focused;
+            triggered => {
+                prompt.focused = true;
+                prompt-edit.focus();
+                prompt-edit.select-all();
+            }
+        }
     }
 
     // Add to favourites → Choose folder…
@@ -4687,7 +4697,7 @@ export component AppWindow inherits Window {
     // Keyboard shortcuts
     if root.shortcuts-visible: Dialog {
         title: @tr("Keyboard shortcuts");
-        panel-width: 520px;
+        panel-width: 640px;
         panel-height: 500px;
         close => { root.shortcuts-visible = false; }
         GridLayout {
