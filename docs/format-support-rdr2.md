@@ -16,9 +16,17 @@ Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
+Files and folders can be copied and pasted in the file list (GUI), also out of
+and into nested archives. Cut works for what the game's archive does not have
+itself, and inside nested archives: the mod loader cannot hide a file of the
+game. The same goes for renaming and deleting folders. An empty folder can only be
+made beside the game's own files, not in a nested archive, whose folders are only
+parts of the files' names. Files whose name is not known (`hash/…`) are only pasted into folders on
+disk.
+
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
-| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
+| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | an empty one inside an archive (GUI); whether the mod loader hands a new one to the game is not tested |
 | Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | from a folder of pictures: CLI `new-ytd` |
 | Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
