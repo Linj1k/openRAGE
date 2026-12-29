@@ -250,7 +250,7 @@ fn a_person_of_gta6_can_be_opened_in_3d_only_with_a_kit() {
 
 #[test]
 fn every_game_shows_the_asset_areas() {
-    for (key, exe) in [("gta4", "GTAIV.exe"), ("rdr2", "RDR2.exe"), ("gta6", "GTA6.exe")] {
+    for (key, exe) in [("gta4", "GTAIV.exe"), ("rdr2", "RDR2.exe"), ("gta6", "game_scarlett_master.exe")] {
         let game = game_with(&format!("assets-{key}"), exe);
         let ui = open_game(&game, SECTION_FILES);
         assert!(ui.get_assets_available(), "{key}");

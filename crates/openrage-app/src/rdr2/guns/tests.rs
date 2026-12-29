@@ -80,6 +80,15 @@ fn an_item_without_a_model_does_not_take_the_next_one_s() {
 }
 
 #[test]
+fn the_field_with_the_model_may_be_spelled() {
+    for tag in ["hash_6C42F444", "MODEL", "Model"] {
+        let mut known = Weapons::default();
+        known.add_items(&item("weapon_zz", "weapon", "w_zz01").replace("hash_6C42F444", tag));
+        assert_eq!(known.items.get(&joaat("weapon_zz")), Some(&joaat("w_zz01")), "{tag}");
+    }
+}
+
+#[test]
 fn only_the_full_models_of_the_weapon_archives_count() {
     assert!(is_model("packs_0.rpf/packs/base/models/weapons.rpf/w_zz01.ydr"));
     assert!(!is_model("packs_0.rpf/packs/base/models/weapons.rpf/w_zz01_hi.ydr"));

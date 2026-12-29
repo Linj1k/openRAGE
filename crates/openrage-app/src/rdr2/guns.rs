@@ -29,7 +29,7 @@ const OTHERS: [(&str, &str); 2] = [("/levels/rdr3/props/", ".rpf"), ("/dlcpacks/
 
 /// The type of an item of the catalogue and its field with the model.
 const ITEM: &str = "<Item type=\"hash_EDD9A017\"";
-const ITEM_MODEL: &str = "hash_6C42F444";
+const ITEM_MODEL: &str = "model";
 /// The group of the items that are weapons.
 const WEAPON: &str = "weapon";
 
@@ -102,9 +102,12 @@ impl Weapons {
             }
             // An item without a model has an empty element.
             let own = item.find("</Item>\n   <Item").map_or(item, |end| &item[..end]);
-            if let Some((_, rest)) = own.split_once(&format!("<{ITEM_MODEL}>"))
-                && let Some((model, _)) = rest.split_once('<')
-            {
+            // The XML has the field as `hash_6C42F444`, or `MODEL` once some file of the game is known by that name.
+            let model = own
+                .split("\n    <")
+                .filter_map(|field| field.split_once('>'))
+                .find(|(tag, _)| value_hash(tag) == joaat(ITEM_MODEL));
+            if let Some((model, _)) = model.and_then(|(_, rest)| rest.split_once('<')) {
                 self.items.insert(key, value_hash(model.trim()));
             }
         }
