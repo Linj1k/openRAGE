@@ -11,13 +11,14 @@ use rage_crypto::GtaVKeys;
 use rage_rpf::vfs::Node;
 
 use crate::gta4::TextForm;
+use crate::textfile::TextFile;
 
 /// What an exported file is turned back into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Back {
     /// A Scaleform movie, from a Flash file.
     Movie,
-    /// GTA V path nodes or a navigation mesh, from their XML.
+    /// A file with a text form ([`TextForm`]), from that text.
     Text(TextForm),
     /// Metadata, from its XML.
     Metadata,
@@ -34,6 +35,9 @@ fn back_of(vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
     }
+    if let Some(form) = TextForm::of(vpath).filter(|f| !f.is_gta5() && is_text_of(*f, vpath, name)) {
+        return Some(Back::Text(form));
+    }
     if !has_extension(name, "xml") {
         return None;
     }
@@ -42,6 +46,14 @@ fn back_of(vpath: &str, name: &str) -> Option<Back> {
         None if has_extension(vpath, "ycd") => Some(Back::Clips),
         None => crate::metadata::is_metadata(vpath).then_some(Back::Metadata),
     }
+}
+
+/// Whether `name` is what the text of a file like `vpath` is exported as (`a.wad.txt`); a `.txt` alone says
+/// too little.
+fn is_text_of(form: TextForm, vpath: &str, name: &str) -> bool {
+    let extension = vpath.rsplit_once('.').map_or("", |(_, e)| e);
+    let end = TextFile::Form(form).text_file_name(&format!(".{extension}"));
+    name.len() > end.len() && name.to_ascii_lowercase().ends_with(&end.to_ascii_lowercase())
 }
 
 /// The bytes of a file as its archive has it (mods included).
@@ -116,6 +128,10 @@ mod tests {
         assert_eq!(back_of("a.rpf/nodes1.ynd", "nodes1.ynd.XML"), Some(Back::Text(TextForm::PathsV)));
         assert_eq!(back_of("a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
+        assert_eq!(back_of("a.img/x.rrr", "Y.RRR.txt"), Some(Back::Text(TextForm::Recording)));
+        assert_eq!(back_of("pc/html/x.whm", "x.whm.html"), Some(Back::Text(TextForm::WebPage)));
+        assert_eq!(back_of("a.img/x.wad", "x.txt"), None, "it may be anything");
+        assert_eq!(back_of("a.img/x.wad", "x.wpl.txt"), None);
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {
             assert_eq!(back_of(vpath, name), None, "{vpath} {name}");
         }

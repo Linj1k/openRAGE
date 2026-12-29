@@ -81,7 +81,9 @@ pub(crate) fn read_metadata(vpath: &str) -> anyhow::Result<openrage_app::metadat
 /// anything else in the text editor.
 pub(crate) fn open_text_file(ui: &AppWindow, vpath: String) {
     let lower = vpath.to_ascii_lowercase();
-    if lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
+    // Binary files that the editor shows in their text form (GTA IV's web pages, path nodes, …).
+    let form = matches!(text_file(&vpath), Some(TextFile::Form(form)) if form.in_window());
+    if form || lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
         return open_editor(ui, vpath);
     }
     ui.set_status(format!("Opening {vpath} …").into());
