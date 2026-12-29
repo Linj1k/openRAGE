@@ -39,7 +39,7 @@ holds the same.
 | `.ymt` and others in RBF | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | Text files (`.meta`, `.xml`, `.dat`, …) | ✅ | ✅ | – | ✅ | GUI editor, CLI (`put`) |
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | ✅ text (`.oxt`, `.txt`) | – | GUI editor, Import text…; CLI (`text`, `put` with the text file) |
-| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
+| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`, `import-openformats`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | ◐ replace a channel | ✅ WAV | – | GUI, CLI (`audio --replace-channel`) |
 | Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |

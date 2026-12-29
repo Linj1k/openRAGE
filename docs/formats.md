@@ -62,7 +62,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.wad` | Animation dictionary | animations | text | – | text | partial | Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there. |
 | `.anim` | Animation dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.art` | Euphoria character | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| (no extension) | Audio container | – | WAV | – | WAV | partial | Sounds are listed, exported and replaced on the command line (`openrage audio`); the window shows only bytes. |
+| (no extension) | Audio container | – | WAV | – | WAV | partial | Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them. |
 | `.dat11` `.dat12` `.dat15` `.dat16` | Audio data | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.cli` | Replay clip | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
@@ -134,7 +134,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
 | `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced, and only those stored as ADPCM. |
+| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
 | `.rel` | Audio data | list of contents | – | – | – | view only | Its entries are listed with the fields that are known; they are not written. |
@@ -203,7 +203,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
 | `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced, and only those stored as ADPCM. |
+| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
 | `.rel` | Audio data | list of contents | – | – | – | view only | Its entries are listed with the fields that are known; they are not written. |

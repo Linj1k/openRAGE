@@ -407,13 +407,13 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &[""], &AUDIO)
         .export(&[Wav])
         .import(&[Wav])
-        .limit("Sounds are listed, exported and replaced on the command line (`openrage audio`); the window shows only bytes."),
+        .limit("Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them."),
     row(GTA5, &["awc"], &AUDIO)
         .shown(Preview::Sounds)
         .export(&[Wav, OpenFormats])
         .import(&[Wav, OpenFormats])
         .edit(Edit::Parts)
-        .limit("Of streamed audio (music, radio) only the channels can be replaced, and only those stored as ADPCM."),
+        .limit("Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced."),
     row(RDR2, &["awc"], &AUDIO)
         .shown(Preview::Sounds)
         .export(&[Wav])

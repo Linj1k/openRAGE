@@ -565,9 +565,10 @@ pub(crate) enum Command {
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
     },
-    /// Import openFormats files (.odr, .oft, .odd, .otd) onto the game file they belong to: its
+    /// Import openFormats files (.odr, .oft, .odd, .otd, .oac) onto the game file they belong to: its
     /// meshes, detail levels and embedded textures (dictionaries: textures) are replaced, its
-    /// shaders, skeleton and physics stay. GTA V Legacy and Enhanced.
+    /// shaders, skeleton and physics stay. Of an audio container, sounds are replaced and added. GTA V Legacy and
+    /// Enhanced.
     ImportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
