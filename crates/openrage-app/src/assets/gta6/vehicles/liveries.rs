@@ -16,6 +16,7 @@ use roxmltree::Document;
 
 use super::super::{Folder, child, child_hash, items_of, list, name_hash};
 use super::colours::{Colours, PRESET};
+use super::fitted::Mods;
 use super::{LARGEST, METADATA};
 use crate::assets::Asset;
 use crate::gta6::cache::PerGame;
@@ -24,10 +25,10 @@ use crate::gta6::vehicles::stickers::{Layout, Livery, Sticker, Wardrobe};
 const LAYOUTS: &str = "data.rpf/data/sticker_layout_presets.#mt";
 
 /// A preset's slots; a slot's mods.
-const SLOTS: u32 = 0x59A5_9C3E;
-const SLOT: u32 = 0x3AAC_E08D;
-const CHOICE: u32 = 0x6442_E507;
-const MOD: u32 = 0x0CAE_F606;
+pub(super) const SLOTS: u32 = 0x59A5_9C3E;
+pub(super) const SLOT: u32 = 0x3AAC_E08D;
+pub(super) const CHOICE: u32 = 0x6442_E507;
+pub(super) const MOD: u32 = 0x0CAE_F606;
 const FEATURES: u32 = 0x61E1_E572;
 /// A sticker on a vehicle, and the design it names.
 const PLACED: u32 = 0x86CD_F3DF;
@@ -47,44 +48,51 @@ struct Kit {
     placed: HashMap<u32, [u32; 3]>,
     /// Picture, colours and layer.
     designs: HashMap<u32, (u64, [u32; 3], u8)>,
+    /// The models that belong on the vehicle.
+    fitted: Mods,
 }
 
 /// The items of a type in a file.
-struct Items<'a> {
+pub(super) struct Items<'a> {
     meta: &'a Meta,
     kind: u32,
-    size: usize,
+    pub(super) size: usize,
 }
 
 impl<'a> Items<'a> {
-    fn new(meta: &'a Meta, kind: u32) -> Self {
+    pub(super) fn new(meta: &'a Meta, kind: u32) -> Self {
         Self { meta, kind, size: meta.struct_size(kind).unwrap_or(1).max(1) }
     }
 
-    fn all(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+    pub(super) fn all(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
         let size = self.size;
         self.meta.blocks_of(self.kind).into_iter().flat_map(move |block| block.chunks_exact(size))
     }
 
     /// The value of an entry and what follows it.
-    fn at<'i>(&self, item: &'i [u8], entry: u32) -> Option<&'i [u8]> {
+    pub(super) fn at<'i>(&self, item: &'i [u8], entry: u32) -> Option<&'i [u8]> {
         item.get(self.meta.member_offset(self.kind, entry)?..)
     }
 
-    fn number(&self, item: &[u8], entry: u32) -> Option<u32> {
+    pub(super) fn number(&self, item: &[u8], entry: u32) -> Option<u32> {
         self.at(item, entry)?.u32_at(0)
     }
 
     /// The items of a list of this item, each of `size` bytes, one after the other.
-    fn list(&self, item: &[u8], entry: u32, size: usize) -> Vec<u8> {
+    pub(super) fn list(&self, item: &[u8], entry: u32, size: usize) -> Vec<u8> {
         self.meta.array_of(self.kind, item, entry, size)
+    }
+
+    /// The items of this type in a list of them.
+    pub(super) fn of<'i>(&self, list: &'i [u8]) -> impl Iterator<Item = &'i [u8]> + use<'i> {
+        list.chunks_exact(self.size)
     }
 }
 
 impl Kit {
     fn read(meta: &Meta) -> Self {
         let [name, layout_preset, layout, layer] = ["name", "preset", "layout", "layer"].map(name_hash);
-        let mut kit = Self { presets: likeliest_mods(meta, name), ..Self::default() };
+        let mut kit = Self { presets: likeliest_mods(meta, name), fitted: Mods::read(meta), ..Self::default() };
         let mods = Items::new(meta, MOD);
         for item in mods.all() {
             if let Some(name) = mods.number(item, name) {
@@ -111,7 +119,7 @@ impl Kit {
     }
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
+pub(super) fn words(bytes: &[u8]) -> Vec<u32> {
     bytes.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect()
 }
 
@@ -205,7 +213,7 @@ fn is_marked(model_path: &str) -> bool {
     !["vehicles_cars_", "vehicles_motorbikes", "vehicles_quads"].iter().any(|kind| path.contains(kind))
 }
 
-/// The liveries of a vehicle, the first the one it is shown in.
+/// The liveries of a vehicle, the first the one it is shown in, and what the game puts on its model.
 pub(in super::super) fn of_vehicle(game_dir: &Path, asset: &Asset, model_path: &str) -> Wardrobe {
     let read = || {
         let metadata = Folder::open(game_dir, METADATA)?;
@@ -216,10 +224,13 @@ pub(in super::super) fn of_vehicle(game_dir: &Path, asset: &Asset, model_path: &
     let catalog = crate::gta6_textures::catalog(game_dir);
     let read = |meta: rage_formats::meta::Meta| {
         let shown_as = (model_path, asset.hash());
-        liveries(&meta.to_xml().0, &Kit::read(&meta), &shared, shown_as, |s| s.is_seen(&catalog))
+        let own = Kit::read(&meta);
+        let liveries = liveries(&meta.to_xml().0, &own, &shared, shown_as, |s| s.is_seen(&catalog));
+        let fitted = own.fitted.fitted(liveries.first().map(|l| l.preset), &shared.kit.fitted);
+        (liveries, super::fitted::paths(game_dir, &fitted))
     };
-    let liveries = meta.map(read);
-    Wardrobe { game: game_dir.to_owned(), liveries: liveries.unwrap_or_default() }
+    let (liveries, fitted) = meta.map(read).unwrap_or_default();
+    Wardrobe { game: game_dir.to_owned(), liveries, fitted }
 }
 
 fn liveries(
@@ -237,8 +248,13 @@ fn liveries(
         stickers.retain(&is_seen);
         let colours = Colours::of_preset(&doc, preset);
         let rank = Colours::rank(preset, model_path);
-        let livery =
-            Livery { name: format!("{name:08X}"), stickers, paint: colours.pick(seed), paints: colours.paints() };
+        let livery = Livery {
+            preset: name,
+            name: format!("{name:08X}"),
+            stickers,
+            paint: colours.pick(seed),
+            paints: colours.paints(),
+        };
         found.push(((livery.paints.is_empty(), is_marked(model_path) && livery.stickers.is_empty(), rank), livery));
     }
     // Stable: the first of the best.
@@ -281,7 +297,7 @@ mod tests {
             mods: HashMap::from([(10, vec![11, 99])]),
             placed: HashMap::from([(11, [1, 2, 12]), (21, [1, 3, 12])]),
             designs: HashMap::from([(12, (0xA, [1, 2, 3], 4))]),
-            presets: HashMap::new(),
+            ..Kit::default()
         };
         Shared { kit, layouts: HashMap::from([((1, 2), Arc::new(layout))]) }
     }

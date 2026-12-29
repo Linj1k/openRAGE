@@ -96,6 +96,8 @@ impl Sticker {
 /// One way the vehicle is put on the road: its stickers and the colours it can have.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Livery {
+    /// The name of the preset it is from.
+    pub preset: u32,
     pub name: String,
     pub stickers: Vec<Sticker>,
     pub paints: Vec<Paint>,
@@ -107,6 +109,8 @@ pub(crate) struct Livery {
 pub(crate) struct Wardrobe {
     pub game: PathBuf,
     pub liveries: Vec<Livery>,
+    /// Models that belong on the vehicle: the bone each goes on and its path.
+    pub fitted: Vec<(u32, String)>,
 }
 
 /// Puts the first of the liveries on the vehicle and lets one choose the others.
