@@ -85,6 +85,14 @@ Example MCP arguments for a square three-quarter rear shot.
 
 These previews use the OpenRAGE software renderer. Vehicle glass shaders blend over the interior and lamp housings, including badges layers that reuse a glazing texture. Glass becomes more opaque at grazing angles. Reflections, refraction and other lighting effects can differ from GTA V.
 
+### Simulated vehicle states
+
+- `headlights: true` brightens compatible emissive materials at the front. `brake_lights: true` brightens red emissive areas at the rear.
+- `speed_kmh` (0-500) and `rpm` (0-12000) set the digital readouts on supported `script_rt_dials_race` geometry. Set `dashboard_mph: true` when the instrument panel is labeled MPH.
+- Set `view: "dashboard"` to frame the dashboard from the driver's seat. Adjust its framing with `zoom` and `fov`.
+
+For example, use `{"view":"dashboard","speed_kmh":128,"rpm":4650,"dashboard_mph":true}` for the Audi RS6 instrument cluster. The preview draws its own readouts on the model's digital panels. Analog gauges, the original game scripts and light beams cast onto the surroundings are outside this preview.
+
 ## Scope
 
 The server reads GTA V Legacy and Enhanced RSC7 assets supported by OpenRAGE, unencrypted RPF7 archives with up to four `!/` separators, and UTF-8 XML metadata. Extract downloaded ZIP, RAR, 7z or OIV packages into the mod directory before indexing their contents. The server provides file inspection and local previews. It has no in-game validation or installation tools.

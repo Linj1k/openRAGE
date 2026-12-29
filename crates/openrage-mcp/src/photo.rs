@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use openrage_app::render::{self, Camera, GlassOpacity, Materials, SceneItem, View};
+use openrage_app::render::{self, Camera, GlassOpacity, Materials, PhotoEffects, SceneItem, VehicleLights, View};
 use rage_formats::math;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
@@ -9,7 +9,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::vehicle;
+use crate::{dashboard::Display, vehicle};
 
 #[derive(Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +22,7 @@ enum Angle {
     Left,
     Right,
     Top,
+    Dashboard,
 }
 
 impl Angle {
@@ -34,6 +35,7 @@ impl Angle {
             Self::Left => (180.0, 0.0),
             Self::Right => (0.0, 0.0),
             Self::Top => (90.0, 89.9),
+            Self::Dashboard => (90.0, 0.0),
         }
     }
 }
@@ -80,6 +82,19 @@ pub struct Request {
     glass_opacity: Option<f32>,
     /// Optional diffuse texture name to apply glass_opacity to specific glass only, e.g. glass22 for the Audi's windows.
     glass_texture: Option<String>,
+    /// Simulate illuminated exterior headlights.
+    #[serde(default)]
+    headlights: bool,
+    /// Simulate illuminated red brake lights at the rear.
+    #[serde(default)]
+    brake_lights: bool,
+    /// Simulate this digital speed in km/h (0 to 500) on script_rt_dials_race.
+    speed_kmh: Option<u16>,
+    /// Simulate this engine speed (0 to 12000 RPM) on script_rt_dials_race.
+    rpm: Option<u16>,
+    /// Convert the displayed value to mph for instrument panels labeled MPH.
+    #[serde(default)]
+    dashboard_mph: bool,
     /// Background fill. Default: light.
     #[serde(default)]
     background: Background,
@@ -105,6 +120,15 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     ensure!(request.glass_texture.is_none() || request.glass_opacity.is_some(), "glass_texture requires glass_opacity");
     let glass =
         request.glass_opacity.map(|opacity| GlassOpacity { opacity, texture: request.glass_texture.as_deref() });
+    let speed = request.speed_kmh.unwrap_or(0);
+    let rpm = request.rpm.unwrap_or(0);
+    let displayed_speed = if request.dashboard_mph { (f32::from(speed) / 1.609_344).round() as u16 } else { speed };
+    ensure!(speed <= 500 && rpm <= 12000, "Speed must be 0 to 500 km/h and RPM must be 0 to 12000");
+    let dashboard_view = matches!(request.view, Angle::Dashboard);
+    ensure!(
+        !dashboard_view || (request.yaw.is_none() && request.pitch.is_none() && shift == [0.0; 2]),
+        "Dashboard view uses automatic aiming; use fov and zoom to frame it"
+    );
     let (mut model, lod) = vehicle::load(&root.mods, &request.path, request.lod)?;
     let dictionaries = vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?;
     let texture_errors: usize = dictionaries.iter().map(|(_, dictionary)| dictionary.errors.len()).sum();
@@ -122,6 +146,15 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         pixels += u64::from(texture.width) * u64::from(texture.height);
         ensure!(pixels <= 96 * 1024 * 1024, "Texture dictionaries exceed the render pixel budget");
     }
+    let simulate_dashboard = dashboard_view || request.speed_kmh.is_some() || request.rpm.is_some();
+    let display = if simulate_dashboard {
+        let display = Display::find(&model, &model.default_visibility())
+            .context("This model has no supported digital display (script_rt_dials_race)")?;
+        display.apply_texture(&mut model, displayed_speed, rpm)?;
+        Some(display)
+    } else {
+        None
+    };
     let look = model.default_look();
     if let Some(option) = glass.filter(|option| option.texture.is_some()) {
         ensure!(
@@ -136,10 +169,20 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     }
     let (lo, hi) = render::bounds(&model, &look.parts).context("The model contains no visible geometry")?;
     let view = View { yaw: yaw.rem_euclid(360.0).to_radians(), pitch: pitch.to_radians(), zoom };
-    let camera = frame(lo, hi, view, fov.to_radians(), [width as f32, height as f32], shift);
+    let camera = if dashboard_view {
+        display.as_ref().context("Dashboard view requires a visible digital display")?.camera(zoom, fov.to_radians())
+    } else {
+        frame(lo, hi, view, fov.to_radians(), [width as f32, height as f32], shift)
+    };
+    let length = hi[1] - lo[1];
+    let lights = (request.headlights || request.brake_lights).then_some(VehicleLights {
+        front_y: request.headlights.then_some(hi[1] - length * 0.20),
+        rear_y: request.brake_lights.then_some(lo[1] + length * 0.22),
+    });
+    let effects = PhotoEffects { glass, lights, dashboard: simulate_dashboard };
     let materials = Materials::new(&model);
     let item = SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: None };
-    let mut rgba = render::render_scene_with_glass(&[item], &camera, width as usize, height as usize, glass);
+    let mut rgba = render::render_scene_with_effects(&[item], &camera, width as usize, height as usize, effects);
     ensure!(
         rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0),
         "The camera did not capture the model; try reset framing with zoom 1 and zero shift"
@@ -159,6 +202,9 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "shift_y": shift[1],
         "glass_opacity": request.glass_opacity,
         "glass_texture": request.glass_texture,
+        "headlights": request.headlights,
+        "brake_lights": request.brake_lights,
+        "dashboard": simulate_dashboard.then_some(json!({"speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
         "texture_paths": texture_paths,
         "texture_parse_errors": texture_errors,
     }));

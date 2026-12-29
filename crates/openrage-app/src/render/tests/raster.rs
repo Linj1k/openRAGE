@@ -1,6 +1,9 @@
 use super::support::*;
 use crate::models::LoadedModel;
-use crate::render::{GlassOpacity, Materials, SceneItem, fly_camera, render_scene, render_scene_with_glass};
+use crate::render::{
+    GlassOpacity, Materials, PhotoEffects, SceneItem, VehicleLights, fly_camera, render_scene,
+    render_scene_with_effects, render_scene_with_glass,
+};
 use rage_formats::{drawable::param, math};
 
 #[test]
@@ -274,4 +277,34 @@ fn the_glass_opacity_override_targets_only_the_selected_texture() {
         assert_eq!(pixel(&image, 64, 32, 32)[3], expected);
         assert_eq!(pixel(&image, 64, 60, 40), unchanged_lens);
     }
+}
+
+#[test]
+fn photo_lights_separate_exterior_zones_and_brake_only_boosts_red() {
+    let light = rage_core::hash::joaat("vehicle_lightsemissive");
+    let inspect = |sample, lights| {
+        let model = model(
+            vec![quad()],
+            vec![shader(light, &[(param::DIFFUSE_SAMPLER, "lens")])],
+            vec![texture("lens", 1, 1, &[sample])],
+        );
+        let (look, materials) = (model.default_look(), Materials::new(&model));
+        let item =
+            SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: None };
+        pixel(
+            &render_scene_with_effects(&[item], &view(), W, W, PhotoEffects { lights, ..PhotoEffects::default() }),
+            W,
+            16,
+            16,
+        )
+    };
+    let white = [120, 120, 120, 255];
+    let red = [120, 12, 12, 255];
+    let front = Some(VehicleLights { front_y: Some(-0.2), rear_y: None });
+    let far_front = Some(VehicleLights { front_y: Some(0.2), rear_y: None });
+    let rear = Some(VehicleLights { front_y: None, rear_y: Some(0.2) });
+    assert!(inspect(white, front)[0] > inspect(white, None)[0]);
+    assert_eq!(inspect(white, far_front), inspect(white, None));
+    assert_eq!(inspect(white, rear), inspect(white, None));
+    assert!(inspect(red, rear)[0] > inspect(red, None)[0]);
 }

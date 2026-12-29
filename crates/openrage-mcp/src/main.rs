@@ -12,6 +12,7 @@ use rmcp::{
 use serde::Deserialize;
 
 mod assets;
+mod dashboard;
 mod files;
 mod inventory;
 mod photo;
@@ -72,7 +73,7 @@ impl VehicleServer {
     }
 
     #[tool(
-        description = "Render a PNG photo of a GTA V YFT or YDR from a camera preset or a custom angle. Auto-frame the entire vehicle by default, then adjust zoom, composition and glass opacity. Use glass_texture to target glass by diffuse texture.",
+        description = "Render a PNG photo of a GTA V YFT or YDR from a camera preset or a custom angle. Auto-frame the entire vehicle by default, then adjust zoom, composition and glass opacity. Use glass_texture to target glass by diffuse texture. Optional headlights, brake_lights, speed_kmh and rpm simulate a vehicle state; use the dashboard view for supported digital displays.",
         annotations(title = "Take vehicle photo", read_only_hint = true, open_world_hint = false)
     )]
     async fn take_vehicle_photo(&self, Parameters(request): Parameters<photo::Request>) -> CallToolResult {

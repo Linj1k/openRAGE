@@ -434,6 +434,21 @@ impl GlassOpacity<'_> {
     }
 }
 
+/// Vehicle lights for a studio preview. The thresholds are model-space Y positions.
+#[derive(Clone, Copy)]
+pub struct VehicleLights {
+    pub front_y: Option<f32>,
+    pub rear_y: Option<f32>,
+}
+
+/// Photo effects applied on top of the original model and textures.
+#[derive(Clone, Copy, Default)]
+pub struct PhotoEffects<'a> {
+    pub glass: Option<GlassOpacity<'a>>,
+    pub lights: Option<VehicleLights>,
+    pub dashboard: bool,
+}
+
 /// One model of a scene: what is shown, where it stands and its pose.
 pub struct SceneItem<'a> {
     pub model: &'a LoadedModel,
@@ -529,6 +544,8 @@ struct MeshShade<'a> {
     dirt: Option<[f32; 3]>,
     glass: bool,
     glass_opacity: Option<f32>,
+    lights: Option<VehicleLights>,
+    dashboard: bool,
     has_uv: bool,
     has_n: bool,
     positions: Vec<[f32; 3]>,
@@ -620,7 +637,8 @@ impl MeshShade<'_> {
         let n = self.normal_at(tri, q);
         // Headlight plus a little sky light; double-sided.
         let light = 0.25 + 0.65 * dot(n, forward).abs() + 0.1 * n[2].max(0.0);
-        let [r, g, b] = [0, 1, 2].map(|k| (base[k] * light * 255.0).clamp(0.0, 255.0) as u8);
+        let lit = if self.dashboard { [base[0], base[1], base[2]] } else { self.lit_color(tri, q, base, light) };
+        let [r, g, b] = lit.map(|value| (value * 255.0).clamp(0.0, 255.0) as u8);
         let alpha = if let Some(opacity) = self.glass_opacity {
             opacity
         } else if self.glass {
@@ -631,6 +649,32 @@ impl MeshShade<'_> {
             1.0
         };
         Some([r, g, b, (alpha * 255.0).round() as u8])
+    }
+
+    fn lit_color(&self, tri: &Tri, q: [f32; 3], base: [f32; 4], light: f32) -> [f32; 3] {
+        let color = [base[0], base[1], base[2]];
+        let mut lit = color.map(|value| value * light);
+        if let Some(lights) = self.lights {
+            let [a, b, c] = tri.idx.map(|i| self.positions[i][1]);
+            let y = q[0] * a + q[1] * b + q[2] * c;
+            if lights.front_y.is_some_and(|front| y >= front) {
+                // Dark pixels in the lamp texture represent housings and gaps.
+                let lens = color.into_iter().fold(0.0_f32, f32::max);
+                let emission = (lens - 0.035).max(0.0) * 3.8;
+                for (value, tint) in lit.iter_mut().zip([0.84, 0.94, 1.0]) {
+                    *value += emission * tint;
+                }
+            }
+            if lights.rear_y.is_some_and(|rear| y <= rear) {
+                // Keep reversing lamps and neutral bits of the shared lens texture unlit.
+                let red = (base[0] - base[1].max(base[2])).max(0.0);
+                let emission = red * red.sqrt() * 5.0;
+                for (value, tint) in lit.iter_mut().zip([1.0, 0.055, 0.025]) {
+                    *value += emission * tint;
+                }
+            }
+        }
+        lit
     }
 
     /// Culls and sets up triangle `tri` of the mesh; `None` when nothing of it is visible.
@@ -725,7 +769,7 @@ fn mesh_shade<'a>(
     part: &crate::models::Part,
     mesh: &'a rage_formats::drawable::Mesh,
     cam: &Projector,
-    glass_override: Option<GlassOpacity<'_>>,
+    effects: PhotoEffects<'_>,
 ) -> Option<MeshShade<'a>> {
     let SceneItem { model, look, materials, transform: placement, skin } = *item;
     let tint = model.tint(look, part.drawable, mesh.shader)?;
@@ -733,12 +777,20 @@ fn mesh_shade<'a>(
     let drawable = &model.drawables[part.drawable].1;
     let shader = drawable.shaders.get(usize::from(mesh.shader));
     let glass = shader.is_some_and(|s| drawable.is_vehicle_glass_material(s));
-    let glass_opacity = glass_override
+    let glass_opacity = effects
+        .glass
         .filter(|option| glass && shader.is_some_and(|shader| option.matches_texture(shader)))
         .map(|option| option.opacity.clamp(0.0, 1.0));
     if glass_opacity == Some(0.0) {
         return None;
     }
+    let lights = effects.lights.filter(|_| {
+        shader.and_then(|s| rage_formats::shaders::name(s.name_hash)).is_some_and(|name| {
+            matches!(name, "vehicle_lightsemissive" | "vehicle_emissive_alpha" | "vehicle_emissive_opaque")
+        })
+    });
+    let dashboard = effects.dashboard
+        && shader.and_then(|s| s.base_texture()).is_some_and(|name| name.eq_ignore_ascii_case("script_rt_dials_race"));
     let decal = shader.and_then(|s| s.decal);
     let dirt = match decal {
         // Models are looked at from up close here. Dirt without its picture has no shape.
@@ -762,6 +814,8 @@ fn mesh_shade<'a>(
         dirt,
         glass,
         glass_opacity,
+        lights,
+        dashboard,
         has_uv: mesh.uvs.len() == mesh.positions.len(),
         has_n: mesh.normals.len() == mesh.positions.len(),
         positions,
@@ -818,7 +872,18 @@ pub fn render_scene_with_glass(
     camera: &Camera,
     width: usize,
     height: usize,
-    glass_override: Option<GlassOpacity<'_>>,
+    glass: Option<GlassOpacity<'_>>,
+) -> Vec<u8> {
+    render_scene_with_effects(items, camera, width, height, PhotoEffects { glass, ..PhotoEffects::default() })
+}
+
+/// Renders a scene with optional photo effects.
+pub fn render_scene_with_effects(
+    items: &[SceneItem],
+    camera: &Camera,
+    width: usize,
+    height: usize,
+    effects: PhotoEffects<'_>,
 ) -> Vec<u8> {
     let (w, h) = (width.max(1), height.max(1));
     // Transparent background: the UI (or the PNG viewer) shows through.
@@ -834,7 +899,7 @@ pub fn render_scene_with_glass(
     for item in items {
         for (part, d) in item.model.shown(&item.look.parts) {
             for mesh in &d.meshes {
-                let Some(shade) = mesh_shade(item, part, mesh, &cam, glass_override) else { continue };
+                let Some(shade) = mesh_shade(item, part, mesh, &cam, effects) else { continue };
                 for tri in mesh.indices.as_chunks::<3>().0 {
                     if let Some(tri) = shade.setup(tri, near, (target.w, target.h)) {
                         if shade.glass {
