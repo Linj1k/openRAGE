@@ -12,13 +12,16 @@ use rage_rpf::RpfError;
 use rage_rpf::vfs::Node;
 
 use crate::gta4::TextForm;
+use crate::texttable;
 
 /// What an exported file is turned back into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Back {
     /// A Scaleform movie, from a Flash file.
     Movie,
-    /// Path nodes, a navigation mesh or another resource with an XML form, from that XML.
+    /// A text table, from its text.
+    Table(texttable::Kind),
+    /// Path nodes, a navigation mesh or another file with a text form, from that text or XML.
     Text(TextForm),
     /// Metadata, from its XML.
     Metadata,
@@ -30,13 +33,22 @@ fn has_extension(name: &str, ext: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(ext))
 }
 
+/// The same for a file `name` that is a text, but no XML.
+fn text_of(vpath: &str, name: &str) -> Option<Back> {
+    let yldb = texttable::is_rdr2_text_table(vpath).then_some(texttable::Kind::Yldb);
+    if let Some(table) = yldb.or_else(|| texttable::Kind::of(vpath)) {
+        return has_extension(name, table.text_extension()).then_some(Back::Table(table));
+    }
+    TextForm::of(vpath).filter(|f| !f.is_xml() && has_extension(name, "txt")).map(Back::Text)
+}
+
 /// What the file `name` can be for the entry `vpath`, by their names.
 fn back_of(vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
     }
     if !has_extension(name, "xml") {
-        return None;
+        return text_of(vpath, name);
     }
     match TextForm::of(vpath).filter(|f| f.is_xml()) {
         Some(form) => Some(Back::Text(form)),
@@ -78,7 +90,7 @@ pub fn read_file(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, target: &str, fil
 /// file is an export of it, else `data` as it is.
 ///
 /// An export is never written as it is under the name of a game file, which the game could not read: without an
-/// entry to take the rest from it is refused, except for a movie, which has everything in its Flash file.
+/// entry to take the rest from it is refused, except for a movie and a text table, whose exports have everything.
 pub fn content(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
@@ -101,8 +113,10 @@ pub fn content(
 
 /// The file an export stands for where there is no entry yet.
 fn without_original(back: Back, vpath: &str, data: &[u8]) -> Result<Vec<u8>> {
-    if back == Back::Movie {
-        return Ok(rage_formats::media::swf_to_new_gfx(data)?);
+    match back {
+        Back::Movie => return Ok(rage_formats::media::swf_to_new_gfx(data)?),
+        Back::Table(kind) => return texttable::from_text(kind, std::str::from_utf8(data).context(NO_TEXT)?),
+        _ => {}
     }
     bail!(
         "there is no {vpath} yet, and an exported file needs the one it came from: it does not hold everything the \
@@ -119,10 +133,21 @@ fn rdr2_metadata(original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
     crate::rdr2::metadata::from_xml(original, &text)
 }
 
+/// A text table with the content of `text`; the original itself if that is what it says already.
+fn table(kind: texttable::Kind, original: &[u8], text: &str) -> Result<Vec<u8>> {
+    let new = texttable::from_text(kind, text)?;
+    let same =
+        texttable::to_text(kind, original).is_ok_and(|old| texttable::to_text(kind, &new).is_ok_and(|n| n == old));
+    Ok(if same { original.to_vec() } else { new })
+}
+
+const NO_TEXT: &str = "the file is not UTF-8 text";
+
 fn convert(back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
-    let text = |data: Vec<u8>| String::from_utf8(data).context("the file is not UTF-8 text");
+    let text = |data: Vec<u8>| String::from_utf8(data).context(NO_TEXT);
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
+        Back::Table(kind) => table(kind, original, &text(data)?)?,
         Back::Text(form) => form.from_text(&text(data)?, original)?.unwrap_or_else(|| original.to_vec()),
         Back::Metadata | Back::Clips => crate::metadata::with_xml(original, &text(data)?)?,
     })
@@ -145,6 +170,38 @@ mod tests {
         assert_eq!(back_of("a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {
             assert_eq!(back_of(vpath, name), None, "{vpath} {name}");
+        }
+    }
+
+    #[test]
+    fn texts_are_recognised_by_both_names() {
+        use crate::texttable::Kind;
+        for (vpath, name, back) in [
+            ("a.rpf/global.yldb", "global.yldb.oxt", Back::Table(Kind::Yldb)),
+            ("a.rpf/global.gxt2", "global.OXT", Back::Table(Kind::Gxt2)),
+            ("a.rpf/x.nametable", "x.nametable.txt", Back::Table(Kind::NameTable)),
+            ("a.img/x.gxt", "x.txt", Back::Table(Kind::Gxt)),
+            ("a.img/x.nod", "x.nod.txt", Back::Text(TextForm::Paths)),
+        ] {
+            assert_eq!(back_of(vpath, name), Some(back), "{vpath} {name}");
+        }
+        for (vpath, name) in [("a.gxt2", "a.gxt2"), ("a.gxt2", "a.txt"), ("a.ynd", "a.txt"), ("a.txt", "a.txt")] {
+            assert_eq!(back_of(vpath, name), None, "{vpath} {name}");
+        }
+    }
+
+    #[test]
+    fn a_text_table_comes_back_from_its_text() {
+        use crate::texttable::{Kind, from_text, to_text};
+        for kind in [Kind::Yldb, Kind::Gxt2] {
+            let (old, new) = ("\t0x00000001 = a\n", "\t0x00000001 = a\n\t0x00000002 = b\n");
+            let original = from_text(kind, old).unwrap();
+            let text = to_text(kind, &original).unwrap().0;
+            assert_eq!(convert(Back::Table(kind), &original, text.into_bytes()).unwrap(), original);
+            let written = convert(Back::Table(kind), &original, new.into()).unwrap();
+            assert_eq!(to_text(kind, &written).unwrap().1, 2);
+            assert_eq!(without_original(Back::Table(kind), "a", new.as_bytes()).unwrap(), written);
+            assert!(convert(Back::Table(kind), &original, vec![0xFF]).is_err());
         }
     }
 
