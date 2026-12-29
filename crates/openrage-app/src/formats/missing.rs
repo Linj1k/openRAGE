@@ -12,7 +12,7 @@ pub struct Missing {
     pub why: &'static str,
 }
 
-const OPEN_FORMATS: &str = "This format describes files of GTA V only.";
+const OPEN_FORMATS: &str = "This format describes files of GTA IV and GTA V only.";
 const MODEL_XML: &str = "Models and collisions have an XML form for Red Dead Redemption 2 only.";
 const PLAIN_TEXT: &str = "The file is text already: edit it, or extract it as it is.";
 const AS_TEXT: &str = "Files of this kind are written as text in this game.";

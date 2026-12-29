@@ -970,9 +970,9 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
         format!(
             "not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), \
              effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web \
-             pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio \
-             configurations (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation \
-             meshes (.ynv), nor another file with an XML form ({})",
+             pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl), audio \
+             configurations (.dat11 to .dat16) or control maps (default0.cfg), GTA V path nodes (.ynd) or \
+             navigation meshes (.ynv), nor another file with an XML form ({})",
             others.join(", ")
         )
     })?;

@@ -169,6 +169,7 @@ const NO_ASSEMBLER: &str = "The instructions can be read, but there is no way to
 const NO_SCRIPT_WRITER: &str = "The instructions can be read, but not compiled again; scripts are encrypted, and a decrypted one is refused as a replacement.";
 const NO_VIDEO_WRITER: &str = "Bink has no open encoder, so a video can only be replaced by another Bink file.";
 const MODEL_LIMIT: &str = "An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it.";
+const GTA4_MODEL: &str = "An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it.";
 const COLLISION_LIMIT: &str =
     "An import replaces the whole shape by triangles, without its spheres, boxes and capsules.";
 const XML_LIMIT_GTA6: &str =
@@ -176,6 +177,7 @@ const XML_LIMIT_GTA6: &str =
 
 const PICTURES: &[Format] = &[Png, Dds];
 const MESHES: &[Format] = &[Gltf, Obj];
+const OPEN_MESHES: &[Format] = &[Gltf, Obj, OpenFormats];
 
 /// A row of something that is only shown as bytes; the rest is said by the functions below.
 const fn row(games: Games, extensions: &'static [&'static str], kind: &'static Kind) -> Row {
@@ -238,7 +240,10 @@ pub static TABLE: &[Row] = &[
     row(ALL, &["rpf"], &ARCHIVE).shown(Preview::Archive).edit(Edit::Parts),
     row(GTA4, &["img"], &ARCHIVE).shown(Preview::Archive).edit(Edit::Parts),
     // Textures and pictures.
-    row(GTA4, &["wtd"], &TEXTURES).textures(),
+    row(GTA4, &["wtd"], &TEXTURES)
+        .textures()
+        .export(&[Png, Dds, OpenFormats])
+        .import(&[Png, Dds, OpenFormats]),
     row(GTA5, &["ytd"], &TEXTURES)
         .textures()
         .export(&[Png, Dds, OpenFormats])
@@ -258,22 +263,22 @@ pub static TABLE: &[Row] = &[
         .shown(Preview::Picture)
         .limit(ORDINARY),
     // Models.
-    row(GTA4, &["wdr"], &MODEL).model(MESHES).import(MESHES).edit(Edit::Parts).limit(MODEL_LIMIT),
-    row(GTA4, &["wdd"], &MODELS).model(MESHES).import(MESHES).limit(MODEL_LIMIT),
-    row(GTA4, &["wft"], &FRAGMENT).model(MESHES).import(MESHES).limit(MODEL_LIMIT),
+    row(GTA4, &["wdr"], &MODEL).model(OPEN_MESHES).import(OPEN_MESHES).edit(Edit::Parts).limit(GTA4_MODEL),
+    row(GTA4, &["wdd"], &MODELS).model(OPEN_MESHES).import(OPEN_MESHES).limit(GTA4_MODEL),
+    row(GTA4, &["wft"], &FRAGMENT).model(OPEN_MESHES).import(OPEN_MESHES).limit(GTA4_MODEL),
     row(GTA5, &["ydr"], &MODEL)
-        .model(&[Gltf, Obj, OpenFormats])
-        .import(&[Gltf, Obj, OpenFormats])
+        .model(OPEN_MESHES)
+        .import(OPEN_MESHES)
         .edit(Edit::Parts)
         .limit(MODEL_LIMIT),
     row(GTA5, &["ydd"], &MODELS)
-        .model(&[Gltf, Obj, OpenFormats])
-        .import(&[Gltf, Obj, OpenFormats])
+        .model(OPEN_MESHES)
+        .import(OPEN_MESHES)
         .edit(Edit::Parts)
         .limit(MODEL_LIMIT),
     row(GTA5, &["yft"], &FRAGMENT)
-        .model(&[Gltf, Obj, OpenFormats])
-        .import(&[Gltf, Obj, OpenFormats])
+        .model(OPEN_MESHES)
+        .import(OPEN_MESHES)
         .edit(Edit::Parts)
         .limit(MODEL_LIMIT),
     row(RDR2, &["ydr"], &MODEL)
@@ -396,7 +401,7 @@ pub static TABLE: &[Row] = &[
         .export(&[Text])
         .import(&[Text])
         .limit("Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there."),
-    row(GTA4, &["anim"], &ANIMATIONS).limit(NOT_READ_YET),
+    row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
     row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS).shown(Preview::Animations).limit("Animations are played; they are not written."),
     row(RDR2, &["ypm"], &MOTIONS).limit(NOT_READ_YET),
@@ -454,8 +459,8 @@ pub static TABLE: &[Row] = &[
     row(GTA5, &["wav"], &WAVE).limit(ORDINARY),
     row(GTA5, &["oac"], &OPEN_AUDIO).text(),
     row(GTA5, &["rel"], &AUDIO_DATA)
-        .shown(Preview::Contents)
-        .limit("Its entries are listed with the fields that are known; they are not written."),
+        .as_xml()
+        .limit("Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML."),
     row(GTA5, &["dat4", "dat10", "dat15", "dat54", "dat149", "dat150", "dat151"], &AUDIO_DATA).limit(NOT_READ_YET),
     row(GTA4, &["dat11", "dat12", "dat15", "dat16"], &AUDIO_DATA)
         .shown(Preview::Text)
@@ -472,8 +477,8 @@ pub static TABLE: &[Row] = &[
         .export(&[Swf])
         .import(&[Swf])
         .limit("Changed as an SWF file in a Flash program; there is no editor for it here."),
-    row(GTA4, &["cli"], &REPLAY).limit(NOT_KNOWN),
-    row(GTA4, &["tag"], &REPLAY_TAG).limit(NOT_KNOWN),
+    row(GTA4, &["cli"], &REPLAY).limit("A recording of the game's own memory, frame by frame, which only the game can play."),
+    row(GTA4, &["tag"], &REPLAY_TAG).shown(Preview::Picture).export(&[Png]).import(&[Png]).limit("Replace… takes any picture and writes it as the JPEG picture the game expects."),
     // Scripts and texts.
     row(GTA4, &["sco"], &SCRIPT).shown(Preview::Script).limit(NO_ASSEMBLER),
     row(GTA5, &["ysc"], &SCRIPT).shown(Preview::Script).limit(NO_SCRIPT_WRITER),
@@ -509,13 +514,13 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["bin"], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["#datb", "#asd"], &UNKNOWN).limit(TOO_FEW),
     row(ALL, &["csv"], &TABLE_TEXT).text(),
-    row(GTA4, &["xls"], &SPREADSHEET).limit(ORDINARY),
+    row(GTA4, &["xls"], &SPREADSHEET).limit("An Excel workbook: extract it, change it with a spreadsheet program and put it back with Replace…."),
     row(GTA4.and(GTA5), &["list"], &TEXT_LIST).text(),
     // What every program brings along.
     row(ALL, &["txt"], &TEXT_FILE).text(),
     row(ALL, &["log"], &LOG).text(),
     row(ALL, &["ini"], &SETTINGS).text(),
-    row(GTA4, &["cfg"], &CONTROLS).limit(NOT_READ_YET),
+    row(GTA4, &["cfg"], &CONTROLS).as_text().limit("Lines can be changed, but not added, removed or moved."),
     row(GTA5.and(RDR2).and(GTA6), &["cfg"], &SETTINGS).text(),
     row(GTA6, &["config"], &SETTINGS).text(),
     row(GTA4.and(GTA5).and(RDR2), &["vdf"], &INSTALLER).text(),
@@ -524,7 +529,7 @@ pub static TABLE: &[Row] = &[
     row(ALL, &["dll"], &LIBRARY).limit(CODE),
     row(ALL, &["asi"], &MOD_LIBRARY).limit(CODE),
     row(GTA4, &["pdf"], &MANUAL).limit(ORDINARY),
-    row(GTA4.and(GTA5).and(RDR2), &["rgl"], &LICENCE).limit(NOT_KNOWN),
+    row(GTA4.and(GTA5).and(RDR2), &["rgl"], &LICENCE).limit("An encrypted file of Rockstar's launcher, which only that program reads."),
     row(GTA5, &["cache", "sys"], &CACHE).limit(NOT_KNOWN),
     row(RDR2, &["clip"], &XML_TEXT).text(),
     row(RDR2, &["rphs"], &UNKNOWN).limit(NOT_KNOWN),
