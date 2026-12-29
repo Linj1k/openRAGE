@@ -127,8 +127,8 @@ fn has_clip_xml(item: &Item) -> bool {
 
 /// A GTA V model, texture dictionary or audio container, which OpenIV's openFormats describe.
 fn has_openformats(listing: &Listing, item: &Item) -> bool {
-    (item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some())
-        || is_gta5_audio(listing, item)
+    let of_kind = || openrage_app::openformats::Kind::of_game_file(&item.name).is_some();
+    takes_openformats() && ((item.kind == ItemKind::Resource && of_kind()) || is_gta5_audio(listing, item))
 }
 
 /// An audio container of GTA V: RDR2's and GTA VI's have the same extension, but no openFormats form.
