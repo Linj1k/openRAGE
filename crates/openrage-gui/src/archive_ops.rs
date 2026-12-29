@@ -142,7 +142,7 @@ pub(crate) fn is_archive_folder(location: &Location) -> bool {
 }
 
 /// The virtual path of an item that can be changed inside an archive listing.
-fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
+pub(crate) fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
         Location::Archive(..) => {
             item.entry?;
