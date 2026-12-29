@@ -36,17 +36,23 @@ pub fn cache_root() -> Option<PathBuf> {
     Some(root)
 }
 
-/// How the models of a game are drawn: counted up when they look different than before. The pictures
-/// in these folders are all made on this computer, and those of an older version are made again.
-const LOOKS: [(&str, &str); 3] = [("gta4", "2"), ("gta5", "1"), ("gta6", "3")];
+/// How the models of a game are drawn: counted up when those of the categories look different than
+/// before. The pictures in these folders are all made on this computer, and those of an older version
+/// are made again.
+const LOOKS: [(&str, &str, &[Category]); 3] = [
+    // 2: vehicles with their signs and liveries.
+    ("gta4", "2", &[Category::Vehicles]),
+    ("gta5", "1", &Category::ALL),
+    ("gta6", "3", &Category::ALL),
+];
 
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {
-    for (game, look) in LOOKS {
+    for (game, look, categories) in LOOKS {
         let pictures = root.join(game);
         let mark = pictures.join("look");
         if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
-            for category in Category::ALL {
+            for category in categories {
                 let _ = std::fs::remove_dir_all(pictures.join(category.key()));
             }
             let _ = std::fs::write(mark, look);
@@ -221,12 +227,12 @@ mod tests {
         };
         for category in [Category::Vehicles, Category::Peds] {
             draw("gta4", category);
-            draw("gta5", category);
+            draw("rdr2", category);
         }
         drop_outdated(&root);
         assert!(!picture("gta4", Category::Vehicles).exists());
         assert!(picture("gta4", Category::Peds).exists());
-        assert!(picture("gta5", Category::Vehicles).exists());
+        assert!(picture("rdr2", Category::Vehicles).exists());
         // Those made since stay.
         draw("gta4", Category::Vehicles);
         drop_outdated(&root);
