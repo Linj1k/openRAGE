@@ -879,6 +879,7 @@ fn read_gta4_or_plain_file(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKey
     Ok(match rage_mods::resolve(game_dir, path, keys)?.0 {
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => fs::read(p)?,
+        Node::Rpf8File(..) => openrage_app::rdr2::metadata::file(game_dir, path)?,
         _ => bail!("{path} is not a file"),
     })
 }
@@ -939,7 +940,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     let yldb = texttable::is_rdr2_text_table(path)
         && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv), vehicle or waypoint records (.yvr, .ywr)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
@@ -999,6 +1000,8 @@ pub(crate) fn cmd_import_xml(
             read => read?,
         };
         gta6_with_xml(&original, &xml)
+    } else if rage_mods::overlay::is_rdr2(game_dir) {
+        openrage_app::rdr2::metadata::from_xml(&openrage_app::rdr2::metadata::file(game_dir, path)?, &xml)
     } else {
         openrage_app::metadata::with_xml(&read_metadata_file(game_dir, path, keys.clone())?, &xml)
     };
