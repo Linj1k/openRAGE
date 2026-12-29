@@ -466,7 +466,14 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
     let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(item.kind, ItemKind::File)
         && item.mark != Some(Mark::Removed)
-        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
+        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item) || is_gta4_text(&ext))
+}
+
+/// Extensions of text files only GTA IV has: settings of breakable objects, shaders, decisions of peds and zones,
+/// and binary files shown as text ([`TextForm`]).
+fn is_gta4_text(ext: &str) -> bool {
+    const TEXT: [&str; 10] = ["tune", "sps", "dcl", "cmb", "ped", "zon", "rrr", "whm", "rbs", "srl"];
+    TEXT.contains(&ext) && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
 }
 
 /// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
