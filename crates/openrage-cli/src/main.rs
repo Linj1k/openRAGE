@@ -163,6 +163,9 @@ fn run() -> Result<()> {
     {
         return cmd_plugin(&mut cfg, None, cmd);
     }
+    if let Command::Ypt(cmd) = &cli.command {
+        return cmd_ypt(cmd);
+    }
     // New archives need no game; inside its folder they go into the mods folder.
     if let Command::Archive(cmd) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
@@ -179,6 +182,11 @@ fn run() -> Result<()> {
     if let Command::Oiv(OivCommand::Pack { dir, out, package }) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
         return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
+    }
+    // A new dictionary needs no game.
+    if let Command::NewYtd { folder, out, format, size, mips, srgb, linear } = cli.command {
+        let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
+        return cmd_new_ytd(&folder, &out, &pictures);
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
@@ -242,6 +250,8 @@ fn run() -> Result<()> {
         | Command::Gta6Names { .. }
         | Command::Update { .. }
         | Command::Archive(_)
+        | Command::NewYtd { .. }
+        | Command::Ypt(_)
         | Command::Licenses { .. } => {
             unreachable!()
         }
@@ -250,6 +260,8 @@ fn run() -> Result<()> {
         Command::Extract { paths, out, expand_archives, format } => {
             cmd_extract_paths(&game_dir, &paths, &out, expand_archives, &format, keys)
         }
+        Command::Archetype { name } => cmd_archetype(&game_dir, &name, keys),
+        Command::Copies { name, out, format } => cmd_copies(&game_dir, &name, &out, &format, keys),
         Command::Find { pattern, r#in } => cmd_find(&game_dir, &r#in, &pattern, keys),
         Command::Verify {
             path,

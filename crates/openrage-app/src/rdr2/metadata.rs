@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use rage_formats::{meta, pso};
 use rage_resource::Resource;
-use rage_rpf::rpf8::{parse_resource_file, parse_stream_file, stream_file};
+use rage_rpf::rpf8::{parse_resource_file, stream_file};
 use rage_rpf::vfs::Node;
 
 use crate::install::{Applied, Op, apply_at};
@@ -61,7 +61,10 @@ pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
         bail!("the written file does not read back ({problem})");
     }
     if written.from_xml(&again)? != file {
-        bail!("the written file does not read back as written");
+        match super::same_xml::first_left_out(xml, &again) {
+            Some(field) => bail!("the written file does not read back as written: the XML leaves out {field}"),
+            None => bail!("the written file does not read back as written"),
+        }
     }
     Ok(file)
 }
@@ -83,7 +86,7 @@ pub fn template(game_dir: &Path, spec: &str) -> Result<Template> {
     } else {
         file(game_dir, spec)?
     };
-    if let Some(res) = parse_stream_file(&data) {
+    if let Some(res) = parse_resource_file(&data) {
         return Ok(Template::Resource(res));
     }
     if pso::is_pso(&data) {
@@ -95,15 +98,27 @@ pub fn template(game_dir: &Path, spec: &str) -> Result<Template> {
 /// A metadata file written anew from `xml`, as a file of its own: for a resource's `stream`
 /// folder (with `deflate`, as the game's have it) or to put into an archive.
 ///
-/// The first template gives the structures. For a resource the others add those it lacks (a
-/// `.ytyp` with rooms and portals can lend them to one without); a PSO file takes no others.
+/// The first template gives the structures; the others add those it lacks (a `.ytyp` with rooms
+/// and portals can lend them to one without, a manifest with interior bounds to one without).
 pub fn write_file(templates: &[Template], xml: &str, deflate: bool) -> Result<Vec<u8>> {
     match templates {
         [] => bail!("no template file"),
         [Template::Pso(_)] if !deflate => bail!("a PSO file has no stored form: --stored does not apply"),
-        [Template::Pso(data)] => from_xml(data, xml),
-        [Template::Pso(_), ..] => bail!("a PSO file takes no other templates"),
+        [Template::Pso(base), others @ ..] => write_pso(base, others, xml),
         [Template::Resource(base), others @ ..] => write_resource(base, others, xml, deflate),
+    }
+}
+
+/// A PSO file written from `xml` with the structures of `base` and, where it lacks some, of `others`.
+fn write_pso(base: &[u8], others: &[Template], xml: &str) -> Result<Vec<u8>> {
+    let lenders = others.iter().map(pso_lender).collect::<Result<Vec<_>>>()?;
+    from_xml(&pso::with_schema_of(base, &lenders)?, xml)
+}
+
+fn pso_lender(template: &Template) -> Result<&[u8]> {
+    match template {
+        Template::Pso(data) => Ok(data),
+        Template::Resource(_) => bail!("a PSO file cannot take structures from a resource"),
     }
 }
 
@@ -113,7 +128,7 @@ fn write_resource(base: &Resource, others: &[Template], xml: &str, deflate: bool
     let new = meta::write_rdr2::new_from_xml(base, &lenders, xml)?;
     let file = stream_file(&new, deflate)?;
     // As for the others: a second pass must not change the file any more.
-    let read = parse_stream_file(&file).context("the written file is no resource")?;
+    let read = parse_resource_file(&file).context("the written file is no resource")?;
     let back = meta::write_rdr2::whole_xml(&read)?;
     if meta::write_rdr2::from_xml(&read, &back)?.system != read.system {
         bail!("the written file does not read back as written");
@@ -189,8 +204,10 @@ pub(crate) mod tests {
         let text = xml(&old).replace("1.5", "-7.25");
         let template = || Template::Pso(old.clone());
         assert_eq!(write_file(&[template()], &text, true).unwrap(), file(-7.25));
-        let err = write_file(&[template(), template()], &text, true).unwrap_err().to_string();
-        assert_eq!(err, "a PSO file takes no other templates");
+        assert_eq!(write_file(&[template(), template()], &text, true).unwrap(), file(-7.25));
+        let resource = Template::Resource(Resource { version: 2, system: Vec::new(), graphics: Vec::new() });
+        let err = write_file(&[template(), resource], &text, true).unwrap_err().to_string();
+        assert_eq!(err, "a PSO file cannot take structures from a resource");
         assert!(write_file(&[], &text, true).is_err());
     }
 

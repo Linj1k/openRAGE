@@ -3,7 +3,10 @@
 //! Layout (measured on drawables that the game loads, see the module
 //! documentation of `ydr_write::rdr2` for the geometry): the root first, then
 //! every structure behind it, each 16-byte aligned. Shaders:
-//! * shader group (0x40): `0x10` shader pointers, `0x18` count and capacity;
+//! * shader group (0x40): `0x08` the embedded texture dictionary (laid out as
+//!   a `.ytd`, its pixels in the graphics segment), `0x10` shader pointers,
+//!   `0x18` count and capacity; a texture slot of a shader points straight at
+//!   the dictionary's structure of a texture it holds;
 //! * shader (0x40): `0x00` name hash, `0x04` the tag `meta`, `0x08` the
 //!   constant buffers, `0x10` the texture slots, `0x18` the samplers, `0x20`
 //!   the parameter table, `0x39` the draw bucket, `0x3A` (u16) the bytes the
@@ -23,6 +26,8 @@
 //!   `3 | buffer << 2 | offset << 8 | length × 16 << 16`;
 //! * the drawable's name is a string at `0xA8` of the root.
 
+use crate::collision::ybn_write::{Appender, append_bounds_xml_rdr2};
+use roxmltree::Document;
 use std::collections::{HashMap, HashSet};
 
 use rage_core::hash::joaat;
@@ -31,6 +36,7 @@ use rage_resource::{Resource, ResourceError};
 use super::skeleton::write_skeleton;
 use super::vertex::{Stream, declaration_fields, streams};
 use super::{Drawable, Geometry, Model, Param, Shader};
+use crate::texture::ytd_rdr2::{embed, pad_to_page};
 use crate::ydr_write::VERSION_YDR_RDR2;
 
 const SYS: u64 = Resource::ROOT;
@@ -69,25 +75,48 @@ pub(super) fn put_f32(d: &mut [u8], at: usize, v: f32) {
 /// Appends blocks to the system segment.
 pub(super) struct Out {
     system: Vec<u8>,
+    graphics: Vec<u8>,
     strings: HashMap<String, u64>,
 }
 
 impl Out {
     pub(super) fn new() -> Self {
-        Out { system: Vec::new(), strings: HashMap::new() }
+        Out { system: Vec::new(), graphics: Vec::new(), strings: HashMap::new() }
     }
 
-    /// The finished resource: the system segment filled up to one page.
-    pub(super) fn finish(mut self) -> Resource {
+    /// Writes on after the system segment of a resource that exists.
+    pub(super) fn after(system: Vec<u8>) -> Self {
+        Out { system, graphics: Vec::new(), strings: HashMap::new() }
+    }
+
+    /// The system segment, filled up to one page.
+    pub(super) fn into_system(mut self) -> Vec<u8> {
         let len = one_page(self.system.len());
         self.system.resize(len, 0);
-        Resource { version: VERSION_YDR_RDR2, system: self.system, graphics: Vec::new() }
+        self.system
+    }
+
+    /// The 16 bytes and more from address `at` on, which [`Out::add`] gave.
+    pub(super) fn from(&self, at: u64) -> &[u8] {
+        &self.system[(at - SYS) as usize..]
+    }
+
+    /// The finished resource: each segment filled up to one page.
+    pub(super) fn finish(mut self) -> Resource {
+        let mut graphics = std::mem::take(&mut self.graphics);
+        pad_to_page(&mut graphics);
+        Resource { version: VERSION_YDR_RDR2, system: self.into_system(), graphics }
     }
 
     /// Overwrites the bytes at address `at`, which [`Out::add`] gave.
     pub(super) fn patch(&mut self, at: u64, data: &[u8]) {
         let start = (at - SYS) as usize;
         self.system[start..start + data.len()].copy_from_slice(data);
+    }
+
+    /// The number of graphics pages, for the pages info.
+    pub(super) fn graphics_pages(&self) -> u8 {
+        u8::from(!self.graphics.is_empty())
     }
 
     pub(super) fn add(&mut self, data: &[u8]) -> u64 {
@@ -114,6 +143,15 @@ impl Out {
         self.strings.insert(s.to_string(), at);
         at
     }
+}
+
+/// Appends the embedded collision, from its `<Bounds>` element.
+fn write_collision(out: &mut Out, xml: &str) -> Result<u64, ResourceError> {
+    let document = Document::parse(xml).map_err(|e| bad(format!("Bounds: {e}")))?;
+    let mut appender = Appender { system: std::mem::take(&mut out.system) };
+    let at = append_bounds_xml_rdr2(document.root_element(), &mut appender);
+    out.system = appender.system;
+    at
 }
 
 /// The hash of a parameter's name: names the game's tools have no word for are
@@ -143,6 +181,7 @@ fn texture_reference(out: &mut Out, name: &str) -> u64 {
 /// Where each kind of parameter of `shader` goes.
 struct Counts {
     textures: usize,
+    unknowns: usize,
     samplers: usize,
 }
 
@@ -150,29 +189,34 @@ fn counts(shader: &Shader) -> Result<Counts, ResourceError> {
     if shader.buffer_sizes.len() > MAX_BUFFERS {
         return Err(bad(format!("{}: more than {MAX_BUFFERS} constant buffers", shader.name)));
     }
-    let (mut textures, mut samplers) = (HashSet::new(), HashSet::new());
+    let mut taken = Taken::default();
     for p in &shader.params {
-        check_param(shader, p, &mut textures, &mut samplers)?;
+        check_param(shader, p, &mut taken)?;
     }
     let slots = |taken: &HashSet<u32>| taken.iter().max().map_or(0, |&i| i as usize + 1);
-    let c = Counts { textures: slots(&textures), samplers: slots(&samplers) };
+    let c =
+        Counts { textures: slots(&taken.textures), unknowns: slots(&taken.unknowns), samplers: slots(&taken.samplers) };
     check_parameter_size(shader, &c)?;
     Ok(c)
 }
 
-fn check_param(
-    shader: &Shader,
-    param: &Param,
-    textures: &mut HashSet<u32>,
-    samplers: &mut HashSet<u32>,
-) -> Result<(), ResourceError> {
+/// The slots that parameters use, by kind.
+#[derive(Default)]
+struct Taken {
+    textures: HashSet<u32>,
+    unknowns: HashSet<u32>,
+    samplers: HashSet<u32>,
+}
+
+fn check_param(shader: &Shader, param: &Param, taken: &mut Taken) -> Result<(), ResourceError> {
     match param {
-        Param::Texture { index, .. } => take_slot(textures, shader, *index, "textures"),
+        Param::Texture { index, .. } => take_slot(&mut taken.textures, shader, *index, "textures"),
+        Param::Unknown { index, .. } => take_slot(&mut taken.unknowns, shader, *index, "unknown parameters"),
         Param::Sampler { index, sampler, .. } => {
             if *sampler > u32::from(u8::MAX) {
                 return Err(bad(format!("{}: sampler number {sampler} is above 255", shader.name)));
             }
-            take_slot(samplers, shader, *index, "samplers")
+            take_slot(&mut taken.samplers, shader, *index, "samplers")
         }
         Param::Constant { buffer, offset, length, .. } => check_constant(shader, *buffer, *offset, *length),
     }
@@ -213,7 +257,8 @@ fn check_constant(shader: &Shader, buffer: u32, offset: u32, length: u32) -> Res
 /// The size of the parameters is kept in 16 bits.
 fn check_parameter_size(shader: &Shader, c: &Counts) -> Result<(), ResourceError> {
     let sum: u64 = shader.buffer_sizes.iter().map(|&s| u64::from(s)).sum();
-    let size = (COPIES * 8 * (shader.buffer_sizes.len() + c.textures) + c.samplers) as u64 + COPIES as u64 * sum;
+    let slots = shader.buffer_sizes.len() + c.textures + c.unknowns;
+    let size = (COPIES * 8 * slots + c.samplers) as u64 + COPIES as u64 * sum;
     if size > u64::from(u16::MAX) {
         return Err(bad(format!("{}: the parameters take {size} bytes, at most 65535 fit", shader.name)));
     }
@@ -226,7 +271,7 @@ fn buffer_contents(shader: &Shader) -> Vec<Vec<u8>> {
     for p in &shader.params {
         if let Param::Constant { buffer, offset, length, values, .. } = p {
             let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let n = (*length as usize).min(16);
+            let n = (*length as usize).min(bytes.len());
             let at = *offset as usize;
             buffers[*buffer as usize][at..at + n].copy_from_slice(&bytes[..n]);
         }
@@ -237,12 +282,13 @@ fn buffer_contents(shader: &Shader) -> Vec<Vec<u8>> {
 /// The memory a shader's parameters take, in one block: the constant buffers
 /// (a table of pointers, then the copies), four copies of the texture slots
 /// and the sampler numbers.
-fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u64]) -> [u64; 3] {
+fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u64]) -> ([u64; 3], u64) {
     let contents = buffer_contents(shader);
     let (buffers, sum) = (contents.len(), contents.iter().map(Vec::len).sum::<usize>());
     let base = out.next();
     let textures_at = buffers * COPIES * 8 + COPIES * sum;
-    let samplers_at = textures_at + COPIES * c.textures * 8;
+    let unknowns_at = textures_at + COPIES * c.textures * 8;
+    let samplers_at = unknowns_at + COPIES * c.unknowns * 8;
     // The game keeps a second set of the buffers behind the sampler numbers.
     let second_at = (samplers_at + c.samplers).next_multiple_of(16);
     // The second set takes as much room as the first block.
@@ -267,15 +313,40 @@ fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u6
     }
     let placed = out.add(&memory);
     debug_assert_eq!(placed, base);
-    [base, base + textures_at as u64, base + samplers_at as u64]
+    // The shader points at the slots after the textures; the sampler numbers follow them.
+    ([base, base + textures_at as u64, base + unknowns_at as u64], base + (samplers_at + c.samplers) as u64)
 }
 
-/// The texture references of the shader's slots, 0 for a slot without texture.
-fn texture_references(out: &mut Out, shader: &Shader, slots: usize) -> Vec<u64> {
+/// A texture dictionary the shaders can use: its address and where each of its
+/// textures is, by their name in lower case.
+#[derive(Default)]
+pub(super) struct Dictionary {
+    pub(super) at: u64,
+    pub(super) textures: HashMap<String, u64>,
+}
+
+/// Writes the drawable's own textures.
+fn write_textures(out: &mut Out, drawable: &Drawable) -> Result<Dictionary, ResourceError> {
+    let loaded = |name: &String| drawable.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
+    if let Some(name) = drawable.embedded.iter().find(|n| !loaded(n)) {
+        return Err(bad(format!("{name} is in the drawable's TextureDictionary but has no pixels")));
+    }
+    if drawable.textures.is_empty() {
+        return Ok(Dictionary::default());
+    }
+    let written = embed(&drawable.textures, &mut out.system, &mut out.graphics)?;
+    let names = drawable.textures.iter().map(|t| t.name.to_lowercase());
+    Ok(Dictionary { at: written.root, textures: names.zip(written.textures).collect() })
+}
+
+/// What the shader's slots point at, 0 for a slot without texture: a texture of
+/// the dictionary, else a reference by name.
+fn texture_references(out: &mut Out, shader: &Shader, slots: usize, dictionary: &Dictionary) -> Vec<u64> {
     let mut references = vec![0u64; slots];
     for p in &shader.params {
         if let Param::Texture { index, texture: Some(texture), .. } = p {
-            references[*index as usize] = texture_reference(out, texture);
+            let own = dictionary.textures.get(&texture.to_lowercase()).copied();
+            references[*index as usize] = own.unwrap_or_else(|| texture_reference(out, texture));
         }
     }
     references
@@ -285,19 +356,22 @@ fn parameter_table(out: &mut Out, shader: &Shader, c: &Counts) -> u64 {
     let mut table = vec![0u8; 8 + shader.params.len() * 8];
     table[0] = shader.buffer_sizes.len() as u8;
     table[1] = c.textures as u8;
+    table[2] = c.unknowns as u8;
     table[3] = c.samplers as u8;
     put_u32(&mut table, 4, shader.params.len() as u32);
     let mut ordered: Vec<&Param> = shader.params.iter().collect();
     ordered.sort_by_key(|p| match p {
         Param::Texture { .. } => 0,
-        Param::Sampler { .. } => 1,
-        Param::Constant { .. } => 2,
+        Param::Unknown { .. } => 1,
+        Param::Sampler { .. } => 2,
+        Param::Constant { .. } => 3,
     });
     for (i, p) in ordered.into_iter().enumerate() {
         let at = 8 + i * 8;
         put_u32(&mut table, at, name_hash(p.name()));
         match p {
             Param::Texture { index, .. } => put_u32(&mut table, at + 4, index * 4),
+            Param::Unknown { index, .. } => put_u32(&mut table, at + 4, 1 + index * 4),
             Param::Sampler { index, .. } => put_u32(&mut table, at + 4, 2 + index * 4),
             Param::Constant { buffer, offset, length, .. } => {
                 // The buffer in bits 2 and up, the offset from bit 8, the length (in 16ths) from bit 16.
@@ -308,10 +382,10 @@ fn parameter_table(out: &mut Out, shader: &Shader, c: &Counts) -> u64 {
     out.add(&table)
 }
 
-fn write_shader(out: &mut Out, shader: &Shader) -> Result<u64, ResourceError> {
+fn write_shader(out: &mut Out, shader: &Shader, dictionary: &Dictionary) -> Result<u64, ResourceError> {
     let c = counts(shader)?;
-    let references = texture_references(out, shader, c.textures);
-    let [buffers, textures, samplers] = parameter_memory(out, shader, &c, &references);
+    let references = texture_references(out, shader, c.textures, dictionary);
+    let ([buffers, textures, samplers], end) = parameter_memory(out, shader, &c, &references);
     let table = parameter_table(out, shader, &c);
     let mut data = vec![0u8; 0x40];
     put_u32(&mut data, 0x00, name_hash(&shader.name));
@@ -321,22 +395,23 @@ fn write_shader(out: &mut Out, shader: &Shader) -> Result<u64, ResourceError> {
     put_u64(&mut data, 0x18, samplers);
     put_u64(&mut data, 0x20, table);
     let bucket = shader.draw_bucket.min(7);
-    data[0x39] = bucket as u8;
-    let size = (samplers - buffers) as usize + c.samplers;
+    data[0x39] = bucket as u8 | u8::from(shader.draw_bucket_flag) << 7;
+    let size = (end - buffers) as usize;
     put_u16(&mut data, 0x3A, size.min(0xFFFF) as u16);
     data[0x3C] = 1 << bucket;
     data[0x3D] = 0xFF;
     Ok(out.add(&data))
 }
 
-fn write_shader_group(out: &mut Out, shaders: &[Shader]) -> Result<u64, ResourceError> {
+fn write_shader_group(out: &mut Out, shaders: &[Shader], dictionary: &Dictionary) -> Result<u64, ResourceError> {
     let mut pointers = Vec::new();
     for shader in shaders {
-        pointers.push(write_shader(out, shader)?);
+        pointers.push(write_shader(out, shader, dictionary)?);
     }
     let mut list = vec![0u8; (pointers.len() * 8).next_multiple_of(16).max(16)];
     pointers.iter().enumerate().for_each(|(i, p)| put_u64(&mut list, i * 8, *p));
     let mut group = vec![0u8; 0x40];
+    put_u64(&mut group, 0x08, dictionary.at);
     put_u64(&mut group, 0x10, out.add(&list));
     put_u16(&mut group, 0x18, pointers.len() as u16);
     put_u16(&mut group, 0x1A, pointers.len() as u16);
@@ -367,17 +442,17 @@ fn declaration(out: &mut Out, streams: &[Stream], vertices: usize) -> u64 {
 
 type BoxCorners = ([f32; 3], [f32; 3]);
 
-/// A skinned model's vertices have weights and indices, and the indices with a
-/// weight are places in its bone list; a model that is not skinned has neither.
-fn check_skin(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
-    let has = |letter| g.layout.iter().any(|e| e.letter == letter);
-    if bones == 0 {
-        return if has('W') || has('I') {
-            Err(bad("a model without HasSkin has blend weights or indices"))
-        } else {
-            Ok(())
-        };
+/// The game's own clothes give some weights this index, which names no bone.
+const NO_BONE: usize = 255;
+
+/// A skinned model's vertices have weights and indices. The indices are kept
+/// as they are: the game's own clothes have some past their bone list, and its
+/// cloth has them in models that are not skinned.
+fn check_skin(g: &Geometry, skinned: bool) -> Result<(), ResourceError> {
+    if !skinned {
+        return Ok(());
     }
+    let has = |letter| g.layout.iter().any(|e| e.letter == letter);
     if !has('W') || !has('I') {
         return Err(bad("a skinned model has vertices without blend weights (W) or indices (I)"));
     }
@@ -388,11 +463,11 @@ fn check_skin(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
     if g.layout.iter().any(|e| matches!(e.letter, 'W' | 'I') && !matches!(e.format, 5 | 6)) {
         return Err(bad("blend weights (W) and indices (I) take four bytes each (formats 5 and 6)"));
     }
-    check_influences(g, bones)
+    Ok(())
 }
 
-/// Every index that has a weight is one of the `bones`.
-fn check_influences(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
+/// The geometry's indices with a weight that are past a list of `bones`.
+fn has_past_bones(g: &Geometry, bones: usize) -> bool {
     // The values of the first W and I, then of the second ones, at their places in a vertex.
     let places = |letter| {
         let mut at = 0;
@@ -405,17 +480,36 @@ fn check_influences(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
         }
         found
     };
-    for (w, i) in places('W').into_iter().zip(places('I')) {
-        for vertex in g.values.chunks_exact(g.stride()) {
-            if (0..4).any(|k| vertex[w + k] > 0.0 && vertex[i + k] as usize >= bones) {
-                return Err(bad(format!("a vertex moves with a bone past the {bones} of BoneMapping")));
-            }
-        }
-    }
-    Ok(())
+    let past = |index: f32| index as usize >= bones && index as usize != NO_BONE;
+    places('W')
+        .into_iter()
+        .zip(places('I'))
+        .any(|(w, i)| g.values.chunks_exact(g.stride()).any(|v| (0..4).any(|k| v[w + k] > 0.0 && past(v[i + k]))))
 }
 
-fn write_geometry(out: &mut Out, g: &Geometry, bones: usize) -> Result<(u64, BoxCorners), ResourceError> {
+/// What of a model's skin is written but looks like a mistake.
+fn model_skin_warning(model: &Model) -> Option<String> {
+    let weighted = |g: &Geometry| g.layout.iter().any(|e| matches!(e.letter, 'W' | 'I'));
+    if model.bones.is_empty() && model.unlisted_bones == 0 {
+        let loose = model.geometries.iter().any(weighted);
+        return loose.then(|| "a model without HasSkin has blend weights or indices".to_string());
+    }
+    let bones = model.bones.len();
+    let past = bones != 0 && model.geometries.iter().any(|g| has_past_bones(g, bones));
+    past.then(|| format!("a vertex moves with a bone past the {bones} of BoneMapping"))
+}
+
+/// Skins that are written as they are, because some of the game's clothes and
+/// cloth are like that, but that a model made by hand should not have.
+pub fn skin_warnings(drawable: &Drawable) -> Vec<String> {
+    let mut found: Vec<String> = drawable.lods.iter().flatten().filter_map(model_skin_warning).collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn write_geometry(out: &mut Out, g: &Geometry, model: &Model) -> Result<(u64, BoxCorners), ResourceError> {
+    let bones = model.bones.len().max(usize::from(model.unlisted_bones));
     let (count, stride) = (g.vertex_count(), g.stride());
     if count == 0 || g.indices.is_empty() || !g.indices.len().is_multiple_of(3) {
         return Err(bad("a geometry has no triangles"));
@@ -426,7 +520,7 @@ fn write_geometry(out: &mut Out, g: &Geometry, bones: usize) -> Result<(u64, Box
         )));
     }
     let streams = streams(g).map_err(bad)?;
-    check_skin(g, bones)?;
+    check_skin(g, bones != 0)?;
     let data: Vec<u8> = streams.iter().flat_map(|s| s.data.iter().copied()).collect();
     let vertex_data = out.add(&data);
     let index_data: Vec<u8> = g.indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect();
@@ -510,7 +604,7 @@ fn write_model(out: &mut Out, model: &Model, shaders: usize) -> Result<u64, Reso
         if usize::from(g.shader) >= shaders {
             return Err(bad(format!("a geometry uses shader {}, the drawable has {shaders}", g.shader)));
         }
-        let (geometry, bounds) = write_geometry(out, g, model.bones.len())?;
+        let (geometry, bounds) = write_geometry(out, g, model)?;
         put_u64(&mut pointers, i * 8, geometry);
         put_u16(&mut mapping, i * 2, g.shader);
         put_box(&mut boxes, 32 * (i + usize::from(n > 1)), bounds);
@@ -530,16 +624,26 @@ fn write_model(out: &mut Out, model: &Model, shaders: usize) -> Result<u64, Reso
     data[0x33] = model.bone;
     data[0x34] = 0xFF;
     put_u16(&mut data, 0x36, n as u16);
-    if !model.bones.is_empty() {
-        // The binding: how many bones, and that the model is skinned.
-        let count = u8::try_from(model.bones.len()).map_err(|_| bad("a model moves with more than 255 bones"))?;
+    write_binding(out, &mut data, model)?;
+    Ok(out.add(&data))
+}
+
+/// How many bones a skinned model moves with, that it is skinned, and the
+/// list of their tags if it has one.
+fn write_binding(out: &mut Out, data: &mut [u8], model: &Model) -> Result<(), ResourceError> {
+    let listed = u8::try_from(model.bones.len()).map_err(|_| bad("a model moves with more than 255 bones"))?;
+    let count = listed.max(model.unlisted_bones);
+    if count == 0 {
+        return Ok(());
+    }
+    if listed != 0 {
         let mut tags = vec![0u8; (2 * model.bones.len()).next_multiple_of(16)];
         model.bones.iter().enumerate().for_each(|(i, &t)| put_u16(&mut tags, i * 2, t));
-        put_u64(&mut data, 0x28, out.add(&tags));
-        put_u32(&mut data, 0x30, u32::from(count) | 0x100);
-        data[0x35] = 1;
+        put_u64(data, 0x28, out.add(&tags));
     }
-    Ok(out.add(&data))
+    put_u32(data, 0x30, u32::from(count) | 0x100);
+    data[0x35] = 1;
+    Ok(())
 }
 
 /// A list of the models of one level; gives its address.
@@ -591,31 +695,55 @@ pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
 /// address of its root. The first drawable of an empty `out` is the root of a
 /// `.ydr`; a dictionary or a fragment writes several.
 pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, ResourceError> {
+    // Without a skeleton only the root is there, as in the game's files.
+    let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    write_drawable_for(out, drawable, bones, None)
+}
+
+/// Like [`write_drawable`] for a drawable whose models move with the `bones`
+/// bones of a skeleton, its own or one that is there already. Shader slots that
+/// name a texture of `dictionary` point at it; without one the drawable's own
+/// textures are written and used.
+pub(super) fn write_drawable_for(
+    out: &mut Out,
+    drawable: &Drawable,
+    bones: usize,
+    dictionary: Option<&Dictionary>,
+) -> Result<u64, ResourceError> {
     if drawable.lods.iter().all(Vec::is_empty) {
         return Err(bad("the drawable has no model in any detail level"));
     }
     if drawable.shaders.is_empty() {
         return Err(bad("the drawable has no shaders"));
     }
-    // Without a skeleton only the root is there, as in the game's files.
-    let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
     if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
         return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
     }
     let at = out.add(&[0u8; ROOT_SIZE]);
-    let group = write_shader_group(out, &drawable.shaders)?;
+    let own;
+    let dictionary = match dictionary {
+        Some(there) => there,
+        None => {
+            own = write_textures(out, drawable)?;
+            &own
+        }
+    };
+    let group = write_shader_group(out, &drawable.shaders, dictionary)?;
     let skeleton = drawable.skeleton.as_ref().map(|s| write_skeleton(out, s)).transpose()?;
     let mut lists = [None; 4];
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
         lists[k] = Some(write_level(out, models, drawable.shaders.len())?);
     }
+    let collision = drawable.collision.as_deref().map(|xml| write_collision(out, xml)).transpose()?;
     let mut pages = vec![0u8; 0x30];
     pages[8] = 1;
+    pages[9] = out.graphics_pages();
     let pages = out.add(&pages);
     let mut root = vec![0u8; ROOT_SIZE];
     let name = out.string(&drawable.name);
     write_root(&mut root, drawable, &lists, (group, pages, name));
     put_u64(&mut root, 0x18, skeleton.unwrap_or(0));
+    put_u64(&mut root, 0xB8, collision.unwrap_or(0));
     out.patch(at, &root);
     Ok(at)
 }
