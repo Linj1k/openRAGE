@@ -63,6 +63,12 @@ the history. The game's own archives are never written this way.
 | `speech.dat` and other binary `.dat` of the audio | 5 | ❌ | ❌ | ❌ | ❌ | – | no header and no table that says where an entry starts |
 | `.fxc` compiled shaders | 612 | ❌ | ❌ | ❌ | ❌ | – | compiled programs for the graphics card; the file as a whole can be taken out and replaced |
 | `.art` ragdolls (NaturalMotion) | 2 | ❌ | ❌ | ❌ | ❌ | – | a format of NaturalMotion's own library, only two files |
+| `default0.cfg` to `default2.cfg` control maps | 3 | ✅ as text | ✅ as text | ✅ text | ✅ | window, `text --import` | which action a line stands for is only known to the program |
+| `.tag` pictures of clips recorded in the video editor | 3 | ✅ | ✅ | ✅ PNG | ✅ any picture | window ("Replace…") | a JPEG picture with a checksum, worked out anew |
+| `.cli` clips recorded in the video editor | 3 | ❌ | ❌ | ❌ | ❌ | – | a recording of the game's own memory, frame by frame, which only the game can play |
+| `.xls` tables | 4 | ❌ | ❌ | ❌ | ❌ | – | Excel workbooks: take the file out, change it with a spreadsheet program and replace it |
+| `.anim` (`ANI8`) | 4 | ❌ | ❌ | ❌ | ❌ | – | animations of one character in another form than `.wad`: length, tracks and still values can be read, but the moving values are bit streams whose coding is not known |
+| `title.rgl` | 1 | ❌ | ❌ | ❌ | ❌ | – | an encrypted file of Rockstar's start program |
 
 ## Replacing a model
 
@@ -183,6 +189,8 @@ with a short description of its lines.
 - `.srl`: what a cutscene loads and lets go of at each step.
 - `.dat11` to `.dat16`: entries can be changed, added and removed; the tables
   of names and places are worked out. What most of their bytes mean is not known.
+- `default0.cfg` to `default2.cfg`: the key, button or axis of every action
+  before a player changes them. Lines cannot be added, removed or moved.
 
 An exported text put in with "Replace…" is turned back too, if it still has the
 name it was exported with (`carrec1.rrr.txt`, `index.whm.html`).

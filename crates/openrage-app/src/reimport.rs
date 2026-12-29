@@ -14,6 +14,7 @@ use rage_rpf::RpfError;
 use rage_rpf::vfs::Node;
 
 use crate::formats::{self, Format};
+use crate::gta4::thumbnail;
 use crate::textfile::TextFile;
 
 /// What an exported file is turned back into.
@@ -23,6 +24,8 @@ enum Back {
     Movie,
     /// A text table, or another file with a text form, from its text.
     Text(TextFile),
+    /// The picture of a clip recorded in GTA IV, from any picture.
+    Thumbnail,
     /// Metadata, from its XML.
     Metadata,
     /// A clip dictionary, from its XML.
@@ -37,6 +40,10 @@ fn has_extension(name: &str, ext: &str) -> bool {
 fn back_of(game: Game, vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
+    }
+    if game == Game::Gta4 && thumbnail::is_thumbnail(vpath) {
+        let picture = !thumbnail::is_thumbnail(name) && crate::pictures::is_picture(name);
+        return picture.then_some(Back::Thumbnail);
     }
     if let Some(form) = TextFile::in_game(game, vpath) {
         return has_extension(name, form.text_extension()).then_some(Back::Text(form));
@@ -56,6 +63,7 @@ pub fn takes(game: Game, vpath: &str, format: Format) -> bool {
     let extension = match format {
         Format::Xml => "xml",
         Format::Swf => "swf",
+        Format::Png => return back_of(game, vpath, "export.png").is_some(),
         Format::Text => match TextFile::in_game(game, vpath) {
             Some(form) if form.text_extension() != "xml" => form.text_extension(),
             _ => return false,
@@ -165,6 +173,7 @@ fn convert(game: Game, back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec
     let text = |data: Vec<u8>| String::from_utf8(data).context("the file is not UTF-8 text");
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
+        Back::Thumbnail => thumbnail::from_picture(&data)?,
         Back::Text(form) => {
             let text = text(data)?;
             let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -208,6 +217,8 @@ mod tests {
         assert_eq!(back_of(Game::Gta4, "a.img/x.nod", "x.nod.txt"), form(TextForm::Paths));
         assert_eq!(back_of(Game::Gta4, "a.img/x.rrr", "Y.RRR.txt"), form(TextForm::Recording));
         assert_eq!(back_of(Game::Gta4, "pc/html/x.whm", "x.whm.html"), form(TextForm::WebPage));
+        assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
+        assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.tag"), None);
         for game in [GTA5, Game::Rdr2] {
             assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
             assert_eq!(back_of(game, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));

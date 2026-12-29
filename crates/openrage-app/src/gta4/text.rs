@@ -1,14 +1,14 @@
 //! Files with a text form that turns back into the file. GTA IV: placement files (`.wpl`), animation
 //! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`), navigation meshes (`.wnv`), vehicle
 //! recordings (`.rrr`), web pages (`.whm`), vehicle scripts (`.rbs`), facial shapes (`.wbs`), streaming lists
-//! (`.srl`) and audio configurations (`.dat11` to `.dat16`). GTA V: path nodes (`.ynd`), as XML. GTA V and Red
+//! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes (`.ynd`), as XML. GTA V and Red
 //! Dead Redemption 2: navigation meshes (`.ynv`) and the resources of [`rage_formats::forms`], as XML too.
 
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use rage_formats::forms::{Kind, root_element};
-use rage_formats::{carrec, ivconf, nod, srl, wad_write, wbs, whm, wnv, wpfl, ynd, ynv};
+use rage_formats::{carrec, controls, ivconf, nod, srl, wad_write, wbs, whm, wnv, wpfl, ynd, ynv};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -31,6 +31,8 @@ pub enum TextForm {
     Streaming,
     /// Sounds, curves and other entries of the audio configuration.
     AudioConfig,
+    /// What the game's actions are bound to.
+    Controls,
     /// GTA V's path nodes.
     PathsV,
     /// Navigation meshes of GTA V and Red Dead Redemption 2.
@@ -57,6 +59,7 @@ impl TextForm {
             "wbs" => Some(Self::Faces),
             "srl" => Some(Self::Streaming),
             "dat11" | "dat12" | "dat15" | "dat16" => Some(Self::AudioConfig),
+            "cfg" if is_control_map(&lower) => Some(Self::Controls),
             _ => Kind::of(name).map(Self::Resource),
         }
     }
@@ -112,6 +115,7 @@ impl TextForm {
             Self::Faces => "GTA IV facial shapes",
             Self::Streaming => "GTA IV streaming list",
             Self::AudioConfig => "GTA IV audio configuration",
+            Self::Controls => "GTA IV control maps",
             Self::PathsV => "GTA V path nodes",
             Self::NavMeshV => "navigation mesh",
             Self::Resource(kind) => kind.name(),
@@ -133,6 +137,7 @@ impl TextForm {
             Self::Faces => "expressions",
             Self::Streaming => "steps",
             Self::AudioConfig => "entries",
+            Self::Controls => "actions",
         }
     }
 
@@ -175,6 +180,10 @@ impl TextForm {
             Self::AudioConfig => {
                 let config = ivconf::parse(data)?;
                 Ok((config.to_text(), config.len()))
+            }
+            Self::Controls => {
+                let maps = controls::parse(data)?;
+                Ok((controls::to_text(&maps), maps.iter().map(Vec::len).sum()))
             }
             Self::VehicleScript => {
                 let text = padded_text(data)?.replace("\r\n", "\n");
@@ -251,6 +260,10 @@ impl TextForm {
                 let data = ivconf::from_text(text)?.write()?;
                 Ok((data != original).then_some(data))
             }
+            Self::Controls => {
+                let data = controls::write(&controls::from_text(text, &controls::parse(original)?)?);
+                Ok((data != original).then_some(data))
+            }
             Self::VehicleScript => {
                 let data = with_padding(text, original)?;
                 Ok((data != original).then_some(data))
@@ -260,6 +273,13 @@ impl TextForm {
             Self::Resource(kind) => crate::forms::from_xml(kind, original, text),
         }
     }
+}
+
+/// `default0.cfg` and the like: other files with this extension are plain text.
+fn is_control_map(lower: &str) -> bool {
+    let name = lower.rsplit('/').next().unwrap_or(lower);
+    let number = name.strip_prefix("default").and_then(|n| n.strip_suffix(".cfg"));
+    number.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
 }
 
 /// Files in the game's older archives are padded with zeros to whole sectors.
@@ -290,6 +310,17 @@ fn with_padding(text: &str, original: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_maps_go_by_their_whole_name() {
+        assert_eq!(TextForm::of("common/data/Controls/Default2.cfg"), Some(TextForm::Controls));
+        assert_eq!((TextForm::of("settings.cfg"), TextForm::of("default.cfg")), (None, None));
+        let file = b"CMAP\x01\0\0\0\x01\0\0\0\x06\0\0\0\0\x01\0\0\0\0\0\0";
+        let (text, actions) = TextForm::Controls.to_text(None, file).unwrap();
+        assert_eq!((actions, TextForm::Controls.from_text(&text, file).unwrap()), (1, None));
+        let changed = TextForm::Controls.from_text(&text.replace("0x100\n", "0x200\n"), file).unwrap().unwrap();
+        assert_eq!((changed[17], changed.len()), (2, file.len()));
+    }
 
     #[test]
     fn a_vehicle_script_keeps_its_padding() {

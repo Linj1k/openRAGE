@@ -258,6 +258,9 @@ fn convert_textures(ctx: &Context, format: TextureFormat, path: &Path, vpath: &s
     if has_extension(path, "dds") {
         return convert_dds(format, path).map(|()| Vec::new());
     }
+    if has_extension(path, "tag") {
+        return convert_thumbnail(format, path).map(|()| Vec::new());
+    }
     let dict = load_dictionary(ctx, path, vpath)?;
     fs::remove_file(path)?;
     let folder = free_path(path.with_extension(""));
@@ -275,6 +278,17 @@ fn convert_dds(format: TextureFormat, path: &Path) -> Result<()> {
     let png = png_of(&texture).map_err(anyhow::Error::msg)?;
     let target = free_path(path.with_extension("png"));
     fs::write(&target, png).with_context(|| format!("writing {}", target.display()))?;
+    Ok(fs::remove_file(path)?)
+}
+
+/// The picture of a clip recorded in GTA IV becomes a `.png`; it has no DDS form and stays as it is then.
+fn convert_thumbnail(format: TextureFormat, path: &Path) -> Result<()> {
+    if format == TextureFormat::Dds {
+        return Ok(());
+    }
+    let picture = crate::pictures::decode("clip.tag", &fs::read(path)?)?;
+    let target = free_path(path.with_extension("png"));
+    fs::write(&target, rage_formats::png(picture.width, picture.height, &picture.rgba)?)?;
     Ok(fs::remove_file(path)?)
 }
 

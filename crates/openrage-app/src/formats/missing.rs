@@ -93,7 +93,7 @@ impl Row {
     fn why_no_import(&self, format: Format) -> &'static str {
         match format {
             Format::Png | Format::Dds | Format::Wav if self.edit == Edit::Parts => IN_OPENED,
-            Format::Wav => BY_REPLACING,
+            Format::Png | Format::Dds | Format::Wav => BY_REPLACING,
             _ if self.imports.contains(&format) => LOOSE,
             Format::Gltf => ORDER,
             _ => "",

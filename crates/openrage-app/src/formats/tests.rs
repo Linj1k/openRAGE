@@ -17,7 +17,12 @@ fn census() -> Vec<(Game, &'static str)> {
 
 /// Every extension of every game in the table, with a file name that has it.
 fn all() -> Vec<(Game, String, &'static Row)> {
-    let name = |e: &str| if e.is_empty() { "file".to_owned() } else { format!("file.{e}") };
+    let name = |e: &str| match e {
+        "" => "file".to_owned(),
+        // (GTA IV's control maps are told by their whole name.)
+        "cfg" => "default0.cfg".to_owned(),
+        _ => format!("file.{e}"),
+    };
     let of_game = |game: Game| TABLE.iter().filter(move |r| r.games.has(game)).map(move |r| (game, r));
     GAMES
         .iter()
@@ -187,7 +192,10 @@ fn every_import_is_taken_back() {
         for format in Format::ALL {
             let converted = reimport::takes(game, &name, format);
             let elsewhere = match format {
-                Format::Png | Format::Dds => crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures),
+                // (The picture of a recorded clip is replaced as a whole file.)
+                Format::Png | Format::Dds => {
+                    crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && extension(&name) != "tag"
+                }
                 Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
                 Format::Xml => game == Game::Rdr2 && obj::replace::can_replace(&name),
                 Format::Wav => (game == Game::Gta4 && extension(&name).is_empty()) || audio::is_audio(&name),
@@ -225,7 +233,7 @@ fn previews_are_what_the_readers_know() {
         |game, name| game == Game::Gta6 && gta6::facts::is_listed(name) && extension(name) != "mhiu",
     );
     // GTA VI's tiles are drawn, too, and of a program its icon is shown.
-    let tile = |name: &str| ["#hdat", "#msk", "mhiu", "dds"].contains(&extension(name).as_str());
+    let tile = |name: &str| ["#hdat", "#msk", "mhiu", "dds", "tag"].contains(&extension(name).as_str());
     agree(
         "pictures",
         |_, r| r.preview == Preview::Picture,

@@ -1,6 +1,7 @@
 //! The world: paths and navigation meshes, placements and particle effects.
 
 pub mod carrec;
+pub mod controls;
 pub(crate) mod grid;
 pub mod hmap;
 pub mod msk;

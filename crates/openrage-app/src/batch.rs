@@ -63,7 +63,7 @@ pub struct Conversions {
 /// The kinds of files that have a converter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A texture or particle dictionary, or a loose `.dds`.
+    /// A texture or particle dictionary, a loose `.dds`, or the picture of a clip recorded in GTA IV.
     Textures,
     Metadata,
     Model,
