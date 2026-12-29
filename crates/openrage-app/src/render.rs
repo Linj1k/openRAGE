@@ -155,10 +155,27 @@ impl Decoder<'_> {
     fn decode(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool) -> Option<usize> {
         let name = name?;
         let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
+        self.known_or(key, |decoder| decoder.picture(d, name, opaque))
+    }
+
+    /// The picture of a livery or sign, which lies over the paint: where BC1 stores no colour, the paint shows
+    /// (GTA IV's empty `mule_sign_2`). On other layers such spots are mostly just black.
+    fn decode_sign(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>) -> Option<usize> {
+        let (name, model) = (name?, self.model);
+        let Some(t) = model.texture(d, name).filter(|t| t.has_clear_blocks() && model.shared_texture(name).is_none())
+        else {
+            return self.decode(d, Some(name), false);
+        };
+        self.known_or(format!("{}#sign", name.to_ascii_lowercase()), |_| {
+            Some(Arc::new(Image::decoded(t.width.max(1) as usize, t.height.max(1) as usize, t.to_rgba_cut_out()?)))
+        })
+    }
+
+    fn known_or(&mut self, key: String, make: impl FnOnce(&Self) -> Option<Arc<Image>>) -> Option<usize> {
         if let Some(known) = self.by_name.get(&key) {
             return *known;
         }
-        let image = self.picture(d, name, opaque);
+        let image = make(self);
         let index = image.map(|image| {
             self.images.push(image);
             self.images.len() - 1
@@ -197,7 +214,7 @@ impl Decoder<'_> {
         let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
         Slots {
             base: self.decode(d, s.base_texture(), opaque),
-            overlay: self.decode(d, s.overlay_texture(), false),
+            overlay: self.decode_sign(d, s.overlay_texture()),
             detail: self.decode(d, s.ground_texture(), false),
             normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
             specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
