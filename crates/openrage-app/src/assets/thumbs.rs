@@ -38,7 +38,7 @@ pub fn cache_root() -> Option<PathBuf> {
 
 /// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
 /// are all made on this computer, and those of an older version are made again.
-const GTA6_LOOK: &str = "2";
+const GTA6_LOOK: &str = "3";
 
 /// The same for GTA IV's vehicles (2: with their signs and liveries).
 const GTA4_LOOK: &str = "2";

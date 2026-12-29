@@ -438,11 +438,12 @@ fn dress(game: &Path, wardrobe: &super::kits::Wardrobe, dressed: &super::kits::D
     let known = RefCell::new(HashMap::new());
     let coloured =
         |name: &str| *known.borrow_mut().entry(name.to_owned()).or_insert_with(|| has_colours(&catalog, name));
-    let skin = skin_of(game);
+    let garments = super::surfaces::garments(game);
+    let looks = Looks { catalog: &catalog, coloured: &coloured, skin: &skin_of(game), garments: &garments };
     let mut drawables = Vec::new();
     let mut plain: Vec<Texture> = Vec::new();
     for piece in &dressed.pieces {
-        let Some((mut parts, used)) = wear_piece(wardrobe, piece, &catalog, &coloured, &skin) else { continue };
+        let Some((mut parts, used)) = wear_piece(wardrobe, piece, &looks) else { continue };
         for texture in used {
             if plain.iter().all(|known| known.name != texture.name) {
                 plain.push(texture);
@@ -473,14 +474,21 @@ fn own_skeleton(game: &Path, key: u64) -> Option<Skeleton> {
     base_skeletons(game).iter().find(|(name, _)| own(name)).map(|(_, skeleton)| skeleton.clone())
 }
 
+/// Where the colours of what somebody wears come from.
+struct Looks<'a> {
+    catalog: &'a crate::gta6_textures::Catalog,
+    /// Whether the picture of this name has colours.
+    coloured: &'a dyn Fn(&str) -> bool,
+    skin: &'a dyn Fn(&str) -> Option<Skin>,
+    garments: &'a super::surfaces::Surfaces,
+}
+
 /// The models of one piece somebody wears, coloured, and the pictures of
 /// colour that were made for them. None if the piece's file is not found.
 fn wear_piece(
     wardrobe: &super::kits::Wardrobe,
     piece: &super::kits::Piece,
-    catalog: &crate::gta6_textures::Catalog,
-    coloured: &dyn Fn(&str) -> bool,
-    skin: &dyn Fn(&str) -> Option<Skin>,
+    &Looks { catalog, coloured, skin, garments }: &Looks,
 ) -> Option<(Named, Vec<Texture>)> {
     let (stem, rpf, index) = wardrobe.file(piece)?;
     let picture = |key: u64| catalog.texture(key);
@@ -490,7 +498,17 @@ fn wear_piece(
         .filter(|(_, d)| d.meshes.iter().map(|mesh| mesh.indices.len() / 3).sum::<usize>() >= MIN_TRIANGLES)
         .map(|(name, drawable)| (format!("{stem} {name}"), drawable))
         .collect();
-    let used = match super::kits::colouring(piece, &picture) {
+    let colouring = super::kits::colouring(piece, &picture);
+    let mut made = Vec::new();
+    // Without a picture of its own the materials colour it; what has no slots for them is coloured like
+    // a piece without materials.
+    if colouring.as_ref().is_none_or(|c| !c.picture)
+        && let Some(slots) = garments.slots(piece.materials).filter(|slots| super::kits::fits(piece, slots))
+    {
+        made = super::surfaces::paint_slots(&picture, (piece.materials, slots), &mut parts);
+    }
+    let coloured = &|name: &str| made.iter().any(|texture| texture.name == name) || coloured(name);
+    let used = match colouring {
         Some(super::kits::Colouring { texture: colour, picture }) => {
             let painted = parts.iter_mut().fold(false, |any, (_, drawable)| {
                 // The kit's picture is for the one the model names, if it names one.
@@ -502,7 +520,8 @@ fn wear_piece(
         }
         None => colour_in(&mut parts, coloured, skin),
     };
-    Some((parts, used))
+    made.extend(used);
+    Some((parts, made))
 }
 
 /// The shader of the rough copy of a whole gun that the piece its parts are
@@ -534,8 +553,14 @@ pub(crate) fn gun_parts(game: &Path, vpath: &str, drawables: &[(String, Drawable
         return GunParts::default();
     }
     let far = far_colour(drawables);
+    // Only the coarse model has the rough copy.
+    let coarse = || {
+        let path = super::guns::coarse(vpath).filter(|_| !plain.is_empty())?;
+        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &path, None) else { return None };
+        far_colour(&load(&rpf, i).ok()?)
+    };
     let catalog = crate::gta6_textures::catalog(game);
-    let texture = far.as_ref().and_then(|name| catalog.texture(u64::from_str_radix(name, 16).ok()?));
+    let texture = far.clone().or_else(coarse).and_then(|name| catalog.texture(u64::from_str_radix(&name, 16).ok()?));
     if let Some(colour) = texture.as_ref().and_then(super::kits::average).filter(|_| !plain.is_empty()) {
         let stored = in_pools(game);
         for i in plain {
@@ -553,8 +578,10 @@ fn load_gun_parts(game: &Path, vpath: &str) -> (Named, Vec<Texture>, Vec<usize>)
     let mut parts = Vec::new();
     let mut colours = Vec::new();
     let mut plain = Vec::new();
+    let fine = super::guns::coarse(vpath).is_some();
     for (path, set) in super::guns::guns(game).parts(vpath) {
-        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, path, None) else { continue };
+        let path = if fine { super::guns::finest(game, path) } else { path.clone() };
+        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &path, None) else { continue };
         let mut read = load(&rpf, i).unwrap_or_default();
         let made = set.map(|set| super::surfaces::wear(game, set, &mut read)).unwrap_or_default();
         if made.is_empty() {
@@ -614,12 +641,12 @@ pub(crate) struct Assembled {
 }
 
 /// The colours that stand in for skin and for cloth.
-const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), ("cloth (stand-in)", [72, 88, 112])];
+const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), ("cloth (stand-in)", [118, 116, 112])];
 /// The parts of a person that are skin.
 const SKIN_PARTS: [&str; 3] = ["head_", "hand_", "feet_"];
 
-/// The game has no picture of the colour of most clothes: it makes it for
-/// each person from palettes that are not read. And a model does not name
+/// The game has no picture of the colour of most clothes: it makes it from
+/// materials (see [`super::surfaces`]). And a model does not name
 /// the picture of its skin: the character kits do (`skin` gives it for a
 /// part's name). Shaders without a colour texture that is stored (`stored`
 /// says so for a texture's name) get the skin of their part, else a plain

@@ -14,6 +14,7 @@ use super::super::{Asset, Category, Stat};
 use super::{Folder, Models, Names, Texts, child, child_hash, field, items_of, label, list, value_hash};
 
 mod colours;
+mod fitted;
 mod liveries;
 
 pub(super) use liveries::of_vehicle as liveries;
