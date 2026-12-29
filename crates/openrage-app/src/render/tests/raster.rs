@@ -300,9 +300,9 @@ fn photo_lights_separate_exterior_zones_and_brake_only_boosts_red() {
     };
     let white = [120, 120, 120, 255];
     let red = [120, 12, 12, 255];
-    let front = Some(VehicleLights { front_y: Some(-0.2), rear_y: None });
-    let far_front = Some(VehicleLights { front_y: Some(0.2), rear_y: None });
-    let rear = Some(VehicleLights { front_y: None, rear_y: Some(0.2) });
+    let front = Some(VehicleLights { front_y: Some(-0.2), rear_y: None, intensity: 1.0, bloom: 0.0 });
+    let far_front = Some(VehicleLights { front_y: Some(0.2), rear_y: None, intensity: 1.0, bloom: 0.0 });
+    let rear = Some(VehicleLights { front_y: None, rear_y: Some(0.2), intensity: 1.0, bloom: 0.0 });
     assert!(inspect(white, front)[0] > inspect(white, None)[0]);
     assert_eq!(inspect(white, far_front), inspect(white, None));
     assert_eq!(inspect(white, rear), inspect(white, None));

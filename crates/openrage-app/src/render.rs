@@ -14,6 +14,7 @@ use rage_formats::texture::Texture;
 use crate::models::{LoadedModel, Look};
 
 mod atlas;
+mod bloom;
 pub use atlas::terrain_atlas;
 
 /// Camera angles in radians and zoom (1 = whole model in view).
@@ -439,6 +440,8 @@ impl GlassOpacity<'_> {
 pub struct VehicleLights {
     pub front_y: Option<f32>,
     pub rear_y: Option<f32>,
+    pub intensity: f32,
+    pub bloom: f32,
 }
 
 /// Photo effects applied on top of the original model and textures.
@@ -466,6 +469,7 @@ type Sampler<'a> = (&'a Image, &'a [u8]);
 struct Target {
     color: Vec<u8>,
     depth: Vec<f32>,
+    emission: Option<Vec<[f32; 3]>>,
     w: usize,
     h: usize,
 }
@@ -629,7 +633,7 @@ impl MeshShade<'_> {
 
     /// The pixel colour at perspective-correct weights `q`; `None` when it is cut out.
     #[inline]
-    fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<[u8; 4]> {
+    fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<([u8; 4], [f32; 3])> {
         let mut base = self.base_color(tri.idx, q)?;
         if let Some(img) = self.overlay {
             self.blend_overlay(img, tri.idx, q, &mut base);
@@ -637,7 +641,12 @@ impl MeshShade<'_> {
         let n = self.normal_at(tri, q);
         // Headlight plus a little sky light; double-sided.
         let light = 0.25 + 0.65 * dot(n, forward).abs() + 0.1 * n[2].max(0.0);
-        let lit = if self.dashboard { [base[0], base[1], base[2]] } else { self.lit_color(tri, q, base, light) };
+        let emission = self.emission_at(tri, q, base);
+        let lit = if self.dashboard {
+            [base[0], base[1], base[2]]
+        } else {
+            std::array::from_fn(|i| base[i] * light + emission[i])
+        };
         let [r, g, b] = lit.map(|value| (value * 255.0).clamp(0.0, 255.0) as u8);
         let alpha = if let Some(opacity) = self.glass_opacity {
             opacity
@@ -648,33 +657,26 @@ impl MeshShade<'_> {
         } else {
             1.0
         };
-        Some([r, g, b, (alpha * 255.0).round() as u8])
+        Some(([r, g, b, (alpha * 255.0).round() as u8], emission))
     }
 
-    fn lit_color(&self, tri: &Tri, q: [f32; 3], base: [f32; 4], light: f32) -> [f32; 3] {
-        let color = [base[0], base[1], base[2]];
-        let mut lit = color.map(|value| value * light);
-        if let Some(lights) = self.lights {
-            let [a, b, c] = tri.idx.map(|i| self.positions[i][1]);
-            let y = q[0] * a + q[1] * b + q[2] * c;
-            if lights.front_y.is_some_and(|front| y >= front) {
-                // Dark pixels in the lamp texture represent housings and gaps.
-                let lens = color.into_iter().fold(0.0_f32, f32::max);
-                let emission = (lens - 0.035).max(0.0) * 3.8;
-                for (value, tint) in lit.iter_mut().zip([0.84, 0.94, 1.0]) {
-                    *value += emission * tint;
-                }
-            }
-            if lights.rear_y.is_some_and(|rear| y <= rear) {
-                // Keep reversing lamps and neutral bits of the shared lens texture unlit.
-                let red = (base[0] - base[1].max(base[2])).max(0.0);
-                let emission = red * red.sqrt() * 5.0;
-                for (value, tint) in lit.iter_mut().zip([1.0, 0.055, 0.025]) {
-                    *value += emission * tint;
-                }
-            }
+    fn emission_at(&self, tri: &Tri, q: [f32; 3], base: [f32; 4]) -> [f32; 3] {
+        let Some(lights) = self.lights else { return [0.0; 3] };
+        let [a, b, c] = tri.idx.map(|i| self.positions[i][1]);
+        let y = q[0] * a + q[1] * b + q[2] * c;
+        if lights.front_y.is_some_and(|front| y >= front) {
+            // Dark pixels in the lamp texture represent housings and gaps.
+            let lens = base[0].max(base[1]).max(base[2]);
+            let power = (lens - 0.035).max(0.0) * 3.8 * lights.intensity;
+            return [0.84, 0.94, 1.0].map(|tint| power * tint);
         }
-        lit
+        if lights.rear_y.is_some_and(|rear| y <= rear) {
+            // Keep reversing lamps and neutral bits of the shared lens texture unlit.
+            let red = (base[0] - base[1].max(base[2])).max(0.0);
+            let power = red * red.sqrt() * 5.0 * lights.intensity;
+            return [1.0, 0.055, 0.025].map(|tint| power * tint);
+        }
+        [0.0; 3]
     }
 
     /// Culls and sets up triangle `tri` of the mesh; `None` when nothing of it is visible.
@@ -752,12 +754,19 @@ impl MeshShade<'_> {
         }
         // Perspective-correct weights.
         let q = [w0 * iza * z, w1 * izb * z, w2 * izc * z];
-        let Some(rgba) = self.shade(tri, q, forward) else { return };
+        let Some((rgba, emission)) = self.shade(tri, q, forward) else { return };
         let pixel = &mut target.color.as_chunks_mut::<4>().0[di];
         if self.glass {
             blend_over(pixel, rgba);
+            if let Some(buffer) = &mut target.emission {
+                let transmission = 1.0 - f32::from(rgba[3]) / 255.0;
+                buffer[di] = buffer[di].map(|value| value * transmission);
+            }
         } else {
             target.depth[di] = z;
+            if let Some(buffer) = &mut target.emission {
+                buffer[di] = emission;
+            }
             *pixel = rgba;
         }
     }
@@ -887,7 +896,14 @@ pub fn render_scene_with_effects(
 ) -> Vec<u8> {
     let (w, h) = (width.max(1), height.max(1));
     // Transparent background: the UI (or the PNG viewer) shows through.
-    let mut target = Target { color: vec![0u8; w * h * 4], depth: vec![f32::INFINITY; w * h], w, h };
+    let glow = effects.lights.map_or(0.0, |lights| lights.bloom);
+    let mut target = Target {
+        color: vec![0u8; w * h * 4],
+        depth: vec![f32::INFINITY; w * h],
+        emission: (glow > 0.0).then(|| vec![[0.0; 3]; w * h]),
+        w,
+        h,
+    };
     let Camera { eye, forward, right, up, distance, fov, .. } = *camera;
     // Fit the field of view to the shorter side so tall previews do not crop.
     let focal = (w.min(h) as f32 / 2.0) / (fov / 2.0).tan();
@@ -921,6 +937,9 @@ pub fn render_scene_with_effects(
     glass_triangles.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
     for (_, index, tri) in glass_triangles {
         glass_meshes[index].draw_triangle(&tri, &mut target, forward);
+    }
+    if let Some(emission) = target.emission {
+        bloom::apply(&mut target.color, emission, w, h, glow);
     }
     target.color
 }

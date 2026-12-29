@@ -88,6 +88,10 @@ pub struct Request {
     /// Simulate illuminated red brake lights at the rear.
     #[serde(default)]
     brake_lights: bool,
+    /// Lamp brightness multiplier (0 to 12). Default: 4. Set 1 for a soft LED look.
+    light_intensity: Option<f32>,
+    /// Bright halo around headlamps and brake lights (0 to 3). Default: 1.5.
+    light_bloom: Option<f32>,
     /// Simulate this digital speed in km/h (0 to 500) on script_rt_dials_race.
     speed_kmh: Option<u16>,
     /// Simulate this engine speed (0 to 12000 RPM) on script_rt_dials_race.
@@ -120,6 +124,10 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     ensure!(request.glass_texture.is_none() || request.glass_opacity.is_some(), "glass_texture requires glass_opacity");
     let glass =
         request.glass_opacity.map(|opacity| GlassOpacity { opacity, texture: request.glass_texture.as_deref() });
+    let light_intensity = request.light_intensity.unwrap_or(4.0);
+    let light_bloom = request.light_bloom.unwrap_or(1.5);
+    ensure!((0.0..=12.0).contains(&light_intensity), "Light intensity must be between 0 and 12");
+    ensure!((0.0..=3.0).contains(&light_bloom), "Light bloom must be between 0 and 3");
     let speed = request.speed_kmh.unwrap_or(0);
     let rpm = request.rpm.unwrap_or(0);
     let displayed_speed = if request.dashboard_mph { (f32::from(speed) / 1.609_344).round() as u16 } else { speed };
@@ -178,6 +186,8 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     let lights = (request.headlights || request.brake_lights).then_some(VehicleLights {
         front_y: request.headlights.then_some(hi[1] - length * 0.20),
         rear_y: request.brake_lights.then_some(lo[1] + length * 0.22),
+        intensity: light_intensity,
+        bloom: light_bloom,
     });
     let effects = PhotoEffects { glass, lights, dashboard: simulate_dashboard };
     let materials = Materials::new(&model);
@@ -204,6 +214,8 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "glass_texture": request.glass_texture,
         "headlights": request.headlights,
         "brake_lights": request.brake_lights,
+        "light_intensity": light_intensity,
+        "light_bloom": light_bloom,
         "dashboard": simulate_dashboard.then_some(json!({"speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
         "texture_paths": texture_paths,
         "texture_parse_errors": texture_errors,

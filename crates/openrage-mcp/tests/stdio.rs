@@ -247,6 +247,8 @@ fn renders_a_framed_png_with_camera_and_texture_settings() {
     for arguments in [
         json!({"path": "test_hi.yft", "glass_opacity": 1.1}),
         json!({"path": "test_hi.yft", "speed_kmh": 900}),
+        json!({"path": "test_hi.yft", "headlights": true, "light_intensity": 13}),
+        json!({"path": "test_hi.yft", "brake_lights": true, "light_bloom": 4}),
         json!({"path": "test_hi.yft", "view": "dashboard"}),
         json!({"path": "test_hi.yft", "glass_texture": "test_diffuse"}),
         json!({"path": "test_hi.yft", "glass_opacity": 0.2, "glass_texture": "test_diffuse"}),

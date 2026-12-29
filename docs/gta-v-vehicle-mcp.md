@@ -87,7 +87,7 @@ These previews use the OpenRAGE software renderer. Vehicle glass shaders blend o
 
 ### Simulated vehicle states
 
-- `headlights: true` brightens compatible emissive materials at the front. `brake_lights: true` brightens red emissive areas at the rear.
+- `headlights: true` brightens compatible emissive materials at the front. `brake_lights: true` brightens red emissive areas at the rear. `light_intensity` sets their brightness (0-12, default 4). `light_bloom` controls the halo from visible lamps (0-3, default 1.5).
 - `speed_kmh` (0-500) and `rpm` (0-12000) set the digital readouts on supported `script_rt_dials_race` geometry. Set `dashboard_mph: true` when the instrument panel is labeled MPH.
 - Set `view: "dashboard"` to frame the dashboard from the driver's seat. Adjust its framing with `zoom` and `fov`.
 
