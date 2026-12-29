@@ -40,16 +40,36 @@ pub fn cache_root() -> Option<PathBuf> {
 /// are all made on this computer, and those of an older version are made again.
 const GTA6_LOOK: &str = "2";
 
+/// The same for RDR2, whose pictures are all made on this computer, too.
+const RDR2_LOOK: &str = "1";
+
 /// Removes GTA VI's pictures that show the models as an older version drew them.
 fn drop_outdated(root: &Path) {
-    let pictures = root.join("gta6");
-    let mark = pictures.join("look");
-    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(GTA6_LOOK) {
-        for category in super::Category::ALL {
-            let _ = std::fs::remove_dir_all(pictures.join(category.key()));
-        }
-        let _ = std::fs::write(mark, GTA6_LOOK);
+    if root.join("gta6").is_dir() {
+        keep_look(&root.join("gta6"), GTA6_LOOK);
     }
+}
+
+/// Removes RDR2's pictures of an older version, and those made with another index: which textures a model has comes
+/// from there. While the indexes are not there, the pictures stay.
+pub(super) fn drop_outdated_rdr2(game_dir: &Path) {
+    let (Some(root), Some(stamp)) = (cache_root(), crate::rdr2::index_stamp(game_dir)) else { return };
+    let look = format!("{RDR2_LOOK} {stamp}");
+    keep_look(&root.join("rdr2"), &look);
+    keep_look(&root.join("modded").join("rdr2"), &look);
+}
+
+/// Removes the pictures of a game's folder unless they were made with this look, and notes it down.
+fn keep_look(pictures: &Path, look: &str) {
+    let mark = pictures.join("look");
+    if std::fs::read_to_string(&mark).ok().as_deref() == Some(look) {
+        return;
+    }
+    for category in super::Category::ALL {
+        let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+    }
+    let _ = std::fs::create_dir_all(pictures);
+    let _ = std::fs::write(mark, look);
 }
 
 /// The folder of pictures rendered again for assets a mod changes; they are

@@ -152,7 +152,7 @@ fn label(value: &str, prefix: &str) -> Option<String> {
 
 /// Names by their hash.
 #[derive(Default)]
-struct Names(HashMap<u32, String>);
+pub(super) struct Names(HashMap<u32, String>);
 
 impl Names {
     /// The words every catalogue may need.
@@ -165,7 +165,7 @@ impl Names {
         names
     }
 
-    fn add(&mut self, name: &str) {
+    pub(super) fn add(&mut self, name: &str) {
         self.0.entry(joaat(name)).or_insert_with(|| name.to_owned());
     }
 
@@ -184,7 +184,7 @@ impl Names {
             .for_each(|t| self.add(t));
     }
 
-    fn of(&self, hash: u32) -> String {
+    pub(super) fn of(&self, hash: u32) -> String {
         self.0.get(&hash).cloned().unwrap_or_else(|| rage_formats::names::value(hash))
     }
 
@@ -204,7 +204,7 @@ impl Names {
         self.named(item_fields(item))
     }
 
-    fn named(&self, fields: Fields) -> Fields {
+    pub(super) fn named(&self, fields: Fields) -> Fields {
         fields.into_iter().map(|(k, v)| (self.show(&k), self.show(&v))).filter(|(_, v)| !v.is_empty()).collect()
     }
 }

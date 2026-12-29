@@ -68,6 +68,8 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
                 rebuild_tree(&ui);
                 let shown = ui.get_address().to_string();
                 show_nearest(&ui, shown);
+                // The same goes for the catalogues.
+                crate::assets_ui::game_opened(&ui);
             }
         });
     }
