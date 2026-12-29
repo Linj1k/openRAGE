@@ -20,6 +20,8 @@ mod bones;
 pub use archetype::add_folder_dictionary;
 mod collision;
 mod detail;
+mod extras;
+mod gta4_peds;
 mod kept;
 mod lean;
 mod livery;
@@ -85,6 +87,8 @@ pub struct LoadedModel {
     pub paint: Option<usize>,
     /// The pictures a vehicle's livery layer can show (GTA IV and V), and which it shows.
     pub liveries: Liveries,
+    /// The bones of the extras a GTA IV vehicle's body holds (see [`extras`]).
+    extras: Vec<usize>,
 }
 
 /// Which outfit of an RDR2 ped a model shows.
@@ -159,6 +163,7 @@ impl LoadedModel {
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -186,6 +191,7 @@ impl LoadedModel {
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -474,12 +480,19 @@ impl LoadedModel {
             .filter_map(|(p, _)| Some((p, &self.drawables.get(p.drawable)?.1)))
     }
 
+    /// The shown parts for a file: the body has its extras in it, shown or not.
+    pub fn shown_whole<'a>(&'a self, visible: &'a [bool]) -> impl Iterator<Item = (&'a Part, &'a Drawable)> + 'a {
+        self.shown(visible).filter(|(p, _)| !self.is_extra(p))
+    }
+
     pub fn triangle_count(&self, visible: &[bool]) -> usize {
-        self.shown(visible).map(|(_, d)| d.triangle_count()).sum()
+        let of_part =
+            |(p, d): (&Part, &Drawable)| d.meshes.iter().map(|m| self.triangles(p, m).len() / 3).sum::<usize>();
+        self.shown(visible).map(of_part).sum()
     }
 
     pub fn vertex_count(&self, visible: &[bool]) -> usize {
-        self.shown(visible).map(|(_, d)| d.vertex_count()).sum()
+        self.shown_whole(visible).map(|(_, d)| d.vertex_count()).sum()
     }
 }
 
@@ -985,6 +998,7 @@ fn assembled_model(
         paints: Vec::new(),
         paint: None,
         liveries: Liveries::default(),
+        extras: Vec::new(),
         skeleton,
         expressions: Vec::new(),
         ped: None,
@@ -1803,7 +1817,7 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
     let look = &look;
     let meshes: Vec<(&str, &Drawable)> = model.drawables.iter().map(|(n, d)| (n.as_str(), d)).collect();
     let nodes: Vec<rage_formats::gltf::Node> = model
-        .shown(&look.parts)
+        .shown_whole(&look.parts)
         .map(|(p, _)| rage_formats::gltf::Node { name: p.name.clone(), mesh: p.drawable, transform: p.transform })
         .collect();
     if nodes.is_empty() {
@@ -1838,7 +1852,7 @@ impl LoadedModel {
     /// once, however often it is placed).
     pub fn rigid_meshes(&self, look: &Look) -> Vec<(rage_formats::gltf::Rigid, usize)> {
         use rage_formats::gltf::Rigid;
-        let mut shown: Vec<usize> = self.shown(&look.parts).map(|(p, _)| p.drawable).collect();
+        let mut shown: Vec<usize> = self.shown_whole(&look.parts).map(|(p, _)| p.drawable).collect();
         shown.sort_unstable();
         shown.dedup();
         let mut found: std::collections::BTreeMap<Rigid, usize> = Default::default();
@@ -1871,7 +1885,7 @@ pub fn scene_to_glb(name: &str, items: &[(&LoadedModel, &Look, &[Mat4])], center
         }
         for t in placements.iter() {
             let placed = math::mul(&recentre, t);
-            for (part, _) in model.shown(&look.parts) {
+            for (part, _) in model.shown_whole(&look.parts) {
                 nodes.push(rage_formats::gltf::Node {
                     name: part.name.clone(),
                     mesh: first + part.drawable,
@@ -1913,7 +1927,7 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
         let skeleton = wdr::parse_wft(&res)?.drawable.skeleton.context("the player has no skeleton")?;
         return gta4_player(archive, skeleton);
     }
-    let (mut drawables, parts) = gta4_parts(archive, &res, &name, &lower, &stem)?;
+    let (mut drawables, mut parts) = gta4_parts(archive, &res, &name, &lower, &stem)?;
     let external = gta4_textures(archive, &drawables, &lower, &stem);
     let skeleton = gta4_skeleton(archive, &drawables, &stem);
     if let Some(sk) = &skeleton
@@ -1922,11 +1936,16 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
         fit_to_skeleton(&mut drawables, sk);
     }
     if lower.ends_with(".wdd") {
+        gta4_peds::take_other_skins(&mut drawables, &external);
         gta4_mark_heads(&mut drawables, &external);
     }
     livery::put_first_sign(&mut drawables);
     let liveries = livery::find(&drawables, &external);
-    Ok(LoadedModel { liveries, ..assembled_model((drawables, parts), external, skeleton) })
+    let extras = match crate::gta4::vehicle_kind(archive.path(), &stem).filter(|_| lower.ends_with(".wft")) {
+        Some((kind, flags)) => extras::add_parts(&drawables, &mut parts, &kind, &flags),
+        None => Vec::new(),
+    };
+    Ok(LoadedModel { liveries, extras, ..assembled_model((drawables, parts), external, skeleton) })
 }
 
 fn gta4_textures(
@@ -2051,6 +2070,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
     let mut parts = parts::dictionary_parts(&drawables);
     let sizes: Vec<usize> = drawables.iter().map(|(_, d)| d.meshes.iter().map(|m| m.positions.len()).sum()).collect();
     show_whole_bodies(&mut parts, &sizes);
+    gta4_peds::hide_copies(&drawables, &mut parts);
     Ok((drawables, parts))
 }
 
@@ -2060,8 +2080,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
 /// (glasses, hats) stays as it is: there the stand-in means none.
 fn show_whole_bodies(parts: &mut [Part], sizes: &[usize]) {
     const STAND_IN: usize = 40;
-    const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_", "feet_"];
-    for kind in BODY {
+    for kind in gta4_peds::BODY {
         let of_kind = |p: &Part| p.name.starts_with(kind);
         let Some(shown) = parts.iter().position(|p| of_kind(p) && p.visible) else { continue };
         if sizes[parts[shown].drawable] >= STAND_IN {
@@ -2219,6 +2238,7 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: d.skeleton.clone(),
             expressions: Vec::new(),
             ped: None,

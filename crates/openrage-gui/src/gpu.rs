@@ -1574,7 +1574,8 @@ impl Assembly<'_> {
         mesh: &rage_formats::drawable::Mesh,
     ) {
         let shader = d.shaders.get(usize::from(mesh.shader));
-        if mesh.positions.is_empty() || mesh.indices.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
+        let triangles = self.model.triangles(part, mesh);
+        if mesh.positions.is_empty() || triangles.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
             return;
         }
         let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1634,12 +1635,12 @@ impl Assembly<'_> {
             drawable: part.drawable,
             shader: mesh.shader,
             base_vertex: self.vertices.len() as i32,
-            indices: self.indices.len() as u32..(self.indices.len() + mesh.indices.len()) as u32,
+            indices: self.indices.len() as u32..(self.indices.len() + triangles.len()) as u32,
             texture,
             decal,
         });
         self.vertices.extend_from_slice(&vertices);
-        self.indices.extend_from_slice(&mesh.indices);
+        self.indices.extend_from_slice(&triangles);
     }
 }
 
