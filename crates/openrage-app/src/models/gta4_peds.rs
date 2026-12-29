@@ -12,7 +12,7 @@ pub(super) const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_",
 /// A diffuse picture's name without the skin it is for: `head_diff_000_a_` of `head_diff_000_a_uni`.
 fn without_skin(name: &str) -> Option<&str> {
     let at = name.rfind('_')? + 1;
-    name[..at].contains("_diff_").then_some(&name[..at])
+    name[..at].to_ascii_lowercase().contains("_diff_").then_some(&name[..at])
 }
 
 /// Shaders whose picture is missing take the same one for another skin (`cs_marta` names

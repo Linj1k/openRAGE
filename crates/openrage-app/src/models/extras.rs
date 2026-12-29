@@ -74,10 +74,9 @@ fn rule(kind: &str, flags: &str) -> Option<Rule> {
 impl Rule {
     /// The extras to draw of those `there`. Of several the first that is one of the `preferred`, else the first.
     fn choose(&self, there: Set, preferred: Set) -> Set {
-        let lowest = |set: Set| set & set.wrapping_neg();
         let pick = |set: Set| match set & there & preferred {
-            0 => lowest(set & there),
-            liked => lowest(liked),
+            0 => (set & there).isolate_lowest_one(),
+            liked => liked.isolate_lowest_one(),
         };
         let maybe = if self.rare { 0 } else { pick(self.maybe) };
         self.one.iter().fold(self.all & there | maybe, |set, one| set | pick(*one))
