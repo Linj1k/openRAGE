@@ -69,6 +69,8 @@ pub fn list(root: &vehicle::Roots, request: Request) -> Result<Value> {
         "lod_selected": lod,
         "coordinate_space": "Vehicle model space, [x, y, z], +Y forward and +Z up. Bone local positions are relative to the parent.",
         "texture_warnings": resolution.warnings,
+        "texture_metadata": resolution.dependencies.metadata,
+        "declared_texture_dictionaries": resolution.dependencies.dictionaries,
         "entries": entries,
         "total": total,
         "next_offset": (end < total).then_some(end),

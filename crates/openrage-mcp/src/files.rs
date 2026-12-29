@@ -72,7 +72,7 @@ fn archive_entry(archive: &Rpf7, path: &str) -> Result<EntryId> {
     Ok(entry)
 }
 
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0', '!'])
 }
 

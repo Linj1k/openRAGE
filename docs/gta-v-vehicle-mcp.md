@@ -31,6 +31,8 @@ The resolver checks loose PNG, DDS and YTD files beside the model and at the mod
 
 Model dictionaries and ordinary shared GTA dictionaries are searched first. The optional project sidecar `openrage-shared.ytd` is used after the dynamic lookup. Unambiguous constants such as `blank_normal` and `rgba000000ff` can be produced for the preview. The returned status distinguishes a resolved source, a generated map, an ambiguous reference, a runtime texture and a missing source. Use `preview_vehicle_texture` with the returned source path, such as `library:1/body_spec.png`, to verify which texture was selected.
 
+The resolver reads the matching vehicle's `txdName`, `txdRelationships` and `residentTxd` from nearby `vehicles.meta` or from the DLC metadata. Both the inventory and the photo report expose `texture_metadata` and `declared_texture_dictionaries`. Keep exported shared YTDs loose at the configured GTA V root for the standard dictionaries, or in its `openrage-textures` directory for any declared parent. For example, `game:openrage-textures/vehicles_cav_interior.ytd` can supply the interior maps for an add-on inheriting that dictionary. The MCP can also read loose local exports configured with `--texture-root`.
+
 ## Tools
 
 | Tool | Arguments | Result |

@@ -234,6 +234,8 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "fallback_plate_textures": fallback_plate_textures,
         "texture_parse_errors": texture_resolution.parse_errors,
         "texture_warnings": texture_resolution.warnings,
+        "texture_metadata": texture_resolution.dependencies.metadata,
+        "declared_texture_dictionaries": texture_resolution.dependencies.dictionaries,
         "ambiguous_textures": texture_resolution.ambiguous,
     }));
     response.content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));

@@ -10,10 +10,11 @@ use rage_formats::{
     ytd::{self, TextureDictionary},
 };
 
-use crate::{assets, files, texture_library};
+use crate::{assets, files, texture_library, txd};
 
 const SHARED_DICTIONARIES: &[&str] = &["vehshare.ytd", "vehicles_race_generic.ytd"];
 pub const GAME_PREFIX: &str = "game:";
+const GAME_EXPORTS: &str = "openrage-textures";
 
 pub struct Roots {
     pub mods: PathBuf,
@@ -24,9 +25,16 @@ pub struct Roots {
 pub fn read_dictionary(roots: &Roots, path: &str) -> Result<TextureDictionary> {
     ensure!(files::extension(path).as_deref() == Some("ytd"), "Expected a .ytd texture dictionary");
     let (root, file) = if let Some(name) = path.strip_prefix(GAME_PREFIX) {
+        let mut parts = name.split('/');
+        let first = parts.next().unwrap_or_default();
+        let exported = first.eq_ignore_ascii_case(GAME_EXPORTS)
+            && parts.next().is_some_and(files::valid_name)
+            && parts.next().is_none();
         ensure!(
-            SHARED_DICTIONARIES.iter().any(|allowed| name.eq_ignore_ascii_case(allowed)),
-            "Game sources only accept recognized shared YTD files at the GTA V root"
+            exported
+                || SHARED_DICTIONARIES.iter().any(|allowed| name.eq_ignore_ascii_case(allowed))
+                || name.eq_ignore_ascii_case("vehicles_cav_interior.ytd"),
+            "Game sources accept known shared YTDs at the GTA V root or loose YTDs in openrage-textures"
         );
         let root = roots.game.as_deref().context("No GTA V folder is configured (--game-root)")?;
         (root, name)
@@ -46,17 +54,15 @@ pub fn attach_dictionaries(
     model: &mut LoadedModel,
 ) -> Result<texture_library::Resolution> {
     let mut resolution = texture_library::Resolution::default();
-    attach_paths(
-        roots,
-        dictionary_paths(roots, model_path, texture_paths)?,
-        model,
-        &mut resolution,
-        !texture_paths.is_empty(),
-    )?;
     if texture_paths.is_empty() {
+        let paths = dictionary_paths(roots, model_path, &mut resolution)?;
+        attach_paths(roots, paths, model, &mut resolution, false)?;
         texture_library::resolve(roots, model_path, model, &mut resolution)?;
         attach_paths(roots, supplement_paths(roots, model_path)?, model, &mut resolution, false)?;
         texture_library::attach_constants(model, &mut resolution);
+    } else {
+        ensure!(texture_paths.len() <= 4, "Provide at most four texture dictionaries");
+        attach_paths(roots, texture_paths.to_vec(), model, &mut resolution, true)?;
     }
     Ok(resolution)
 }
@@ -103,26 +109,50 @@ pub fn load(root: &Path, path: &str, lod: u8) -> Result<(LoadedModel, u64)> {
     Ok((model?, selected))
 }
 
-fn dictionary_paths(roots: &Roots, model_path: &str, texture_paths: &[String]) -> Result<Vec<String>> {
-    if !texture_paths.is_empty() {
-        ensure!(texture_paths.len() <= 4, "Provide at most four texture dictionaries");
-        return Ok(texture_paths.to_vec());
-    }
+fn dictionary_paths(
+    roots: &Roots,
+    model_path: &str,
+    resolution: &mut texture_library::Resolution,
+) -> Result<Vec<String>> {
     let stem = Path::new(model_path).file_stem().and_then(|stem| stem.to_str()).context("Invalid model name")?;
     let stem = stem.to_ascii_lowercase();
     let base = stem.strip_suffix("_hi").unwrap_or(&stem);
-    let shared: Vec<_> = SHARED_DICTIONARIES.iter().map(|name| (*name).to_owned()).collect();
+    resolution.dependencies = txd::discover(&roots.mods, model_path, base, &mut resolution.warnings)?;
     let mut candidates = vec![format!("{base}.ytd"), format!("{base}+hi.ytd")];
-    candidates.extend(shared.iter().cloned());
+    candidates.extend(
+        resolution.dependencies.dictionaries.iter().flat_map(|name| [format!("{name}.ytd"), format!("{name}+hi.ytd")]),
+    );
+    candidates.extend(SHARED_DICTIONARIES.iter().map(|name| (*name).to_owned()));
+    let candidates = unique(candidates);
     let mut paths = files::siblings(&roots.mods, model_path, &candidates)?;
+    if let Some(metadata) = &resolution.dependencies.metadata {
+        paths.extend(files::siblings(&roots.mods, metadata, &candidates)?);
+    }
     let disk_path = model_path.split("!/").next().unwrap_or(model_path);
     if let Some((parent, _)) = disk_path.rsplit_once('/') {
         paths.extend(files::local_files(&roots.mods, parent, &candidates)?);
     }
     paths.extend(files::local_files(&roots.mods, ".", &candidates)?);
     if let Some(game) = &roots.game {
+        let shared = candidates
+            .iter()
+            .filter(|name| SHARED_DICTIONARIES.contains(&name.as_str()) || name.as_str() == "vehicles_cav_interior.ytd")
+            .cloned()
+            .collect::<Vec<_>>();
         paths.extend(files::local_files(game, ".", &shared)?.into_iter().map(|path| format!("{GAME_PREFIX}{path}")));
+        if game.join(GAME_EXPORTS).is_dir() {
+            paths.extend(
+                files::local_files(game, GAME_EXPORTS, &candidates)?
+                    .into_iter()
+                    .map(|path| format!("{GAME_PREFIX}{path}")),
+            );
+        }
     }
+    // Keep the relationship priority even when a parent lives in a separate directory.
+    paths.sort_by_key(|path| {
+        let leaf = path.rsplit(['/', ':']).next().unwrap_or(path);
+        candidates.iter().position(|name| name.eq_ignore_ascii_case(leaf)).unwrap_or(candidates.len())
+    });
     Ok(unique(paths))
 }
 

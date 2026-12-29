@@ -362,3 +362,52 @@ fn finds_loose_shared_dictionaries_in_the_mod_and_game_folders() {
     );
     assert_eq!(reject["isError"], true);
 }
+
+#[test]
+fn follows_the_models_declared_texture_parents_from_dlc_metadata() {
+    let mods = tempfile::tempdir().unwrap();
+    let game = tempfile::tempdir().unwrap();
+    let exported = game.path().join("openrage-textures");
+    fs::create_dir(&exported).unwrap();
+    fs::write(game.path().join("vehshare.ytd"), dictionary()).unwrap();
+
+    let mut vehicles = ArchiveWriter::new();
+    vehicles.add_resource_file("test_hi.yft", fragment()).unwrap();
+    let mut pack = ArchiveWriter::new();
+    pack.add_file("x64/vehicles.rpf", vehicles.build().unwrap()).unwrap();
+    pack.add_file(
+        "data/vehicles.meta",
+        br#"
+        <CVehicleModelInfo__InitDataList>
+            <residentTxd>vehshare</residentTxd>
+            <InitDatas><Item><modelName>test</modelName><txdName>alternate</txdName></Item></InitDatas>
+            <txdRelationships>
+                <Item><parent>cab</parent><child>alternate</child></Item>
+                <Item><parent>cab_shared</parent><child>cab</child></Item>
+                <Item><parent>cab</parent><child>cab_shared</child></Item>
+                <Item><parent>unrelated</parent><child>different_vehicle</child></Item>
+            </txdRelationships>
+        </CVehicleModelInfo__InitDataList>"#
+            .to_vec(),
+    )
+    .unwrap();
+    fs::write(mods.path().join("dlc.rpf"), pack.build().unwrap()).unwrap();
+    let path = "dlc.rpf!/x64/vehicles.rpf!/test_hi.yft";
+    let mut client = Client::with_game_root(mods.path(), Some(game.path()));
+    let args = json!({"path": path, "category": "textures"});
+    let first = client.call("list_vehicle_components", args.clone());
+    let first = &first["structuredContent"];
+    assert_eq!(first["texture_metadata"], "dlc.rpf!/data/vehicles.meta");
+    assert_eq!(first["declared_texture_dictionaries"], json!(["alternate", "cab", "cab_shared", "vehshare"]));
+    assert_eq!(first["entries"][0]["source_path"], "game:vehshare.ytd");
+
+    fs::write(exported.join("CAB_SHARED.YTD"), dictionary()).unwrap();
+    fs::write(exported.join("unrelated.ytd"), dictionary()).unwrap();
+    let next = client.call("list_vehicle_components", args);
+    assert_eq!(next["structuredContent"]["entries"][0]["source_path"], "game:openrage-textures/CAB_SHARED.YTD");
+    let preview = client.call(
+        "preview_vehicle_texture",
+        json!({"path": "game:openrage-textures/CAB_SHARED.YTD", "name": "test_diffuse"}),
+    );
+    assert_eq!(preview["structuredContent"]["preview_width"], 4);
+}

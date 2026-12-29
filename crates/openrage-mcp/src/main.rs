@@ -19,6 +19,7 @@ mod photo;
 mod plates;
 mod texture_library;
 mod texture_preview;
+mod txd;
 mod vehicle;
 
 #[derive(Parser)]

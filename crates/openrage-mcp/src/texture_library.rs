@@ -25,6 +25,7 @@ pub struct Resolution {
     pub parse_errors: usize,
     pub warnings: Vec<String>,
     pub ambiguous: BTreeMap<String, Vec<String>>,
+    pub dependencies: crate::txd::Dependencies,
 }
 
 #[derive(Default)]
@@ -156,10 +157,17 @@ fn read_candidates(
         }
     }
     if dictionaries.len() > MAX_DICTIONARIES {
+        dictionaries.retain(|path| {
+            file_stem(path)
+                .is_some_and(|stem| result.dependencies.dictionaries.iter().any(|name| name.eq_ignore_ascii_case(stem)))
+        });
         result.warnings.push(format!(
-            "Skipped YTD search because more than {MAX_DICTIONARIES} extra dictionaries are present at this priority"
+            "Only declared YTD dependencies were searched because more than {MAX_DICTIONARIES} extra dictionaries are present at this priority"
         ));
-        return options;
+        if dictionaries.len() > MAX_DICTIONARIES {
+            result.warnings.push("Too many copies of declared dictionaries to resolve them reliably".into());
+            return options;
+        }
     }
     for path in dictionaries {
         match vehicle::read_dictionary(roots, &path) {
