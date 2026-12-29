@@ -155,7 +155,11 @@ fn what_is_smooth_shines_in_gta_vi() {
     assert_eq!(shine.unwrap().rgba(), Some(&[5, 5, 5, 255, 250, 250, 250, 255][..]));
     // Finer than is seen.
     let large = texture(key, 1024, 2, &[rough; 2048]);
-    assert_eq!(super::super::shine_of(&large).map(|image| image.size()), Some((256, 1)));
+    assert_eq!(super::super::shine_of(&large, false).map(|image| image.size()), Some((256, 1)));
+    // Of clothes it only says what is rougher or smoother than the cloth.
+    let cloth = texture(key, 3, 1, &[[0, 128, 0, 255], [0, 108, 0, 255], [0, 255, 0, 255]]);
+    let shine = super::super::shine_of(&cloth, true).unwrap();
+    assert_eq!(shine.rgba().map(|p| [p[0], p[4], p[8]]), Some([26, 46, 0]));
 }
 
 #[test]

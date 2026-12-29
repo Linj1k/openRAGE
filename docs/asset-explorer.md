@@ -144,7 +144,8 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   die Farbe des ersten Platzes weit daneben, gilt der Durchschnitt; die Grenze ist gewählt, nicht aus dem Spiel. Was
   keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. **Muster** (Tarnung, Blumen, Streifen)
   nennt der Satz oder sein Material als Bild, das sich über den Platz wiederholt (`gta6/patterns.rs`); Aufdrucke und
-  Abnutzung fehlen.
+  Abnutzung fehlen. Wie matt ein Stoff ist, steht nicht in seinem Bild; alle sind gleich matt, auch Leder. Der Wert
+  ist gewählt.
 - **Verdeckte Haut:** Körper und Kleidung sind in Segmente geteilt (Rot der dritten Eckfarbe). Ein Stück sagt je Art von
   Modell, welche Segmente es verdeckt; die lässt der Lader weg, wie das Spiel. Oberteile haben selbst keine Segmente:
   Ein Hemd unter einer Jacke kann durchstechen. Bei drei Peds ist das erste Outfit nur eine unsichtbare Fläche,

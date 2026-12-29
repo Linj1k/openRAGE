@@ -332,7 +332,9 @@ in 2, red in 3. Their colour picture is no picture of a colour but the normal ma
 ### The material map
 
 The picture of the parameter `C6F46E79` has red for metal (249 on a can, 0 on cloth), green for roughness (249 on a
-rug, 0 to 5 on a lens) and blue for how much light gets there.
+rug, 0 to 5 on a lens) and blue for how much light gets there. On clothes (`39DDB9CA`, `D5ED50F4`) green is 128 on
+average in every picture looked at: there it only says what is rougher or smoother than the material. Which number of
+the material says how rough that is was not found (none tells leather and rubber from cotton).
 
 ### Clothes
 
@@ -344,7 +346,8 @@ rug, 0 to 5 on a lens) and blue for how much light gets there.
 - `83698D93` lists places for prints (chest, back, …) of 418 shirts. Which print goes there was not found.
 - Sets and materials of `pedgarmentpresets_v2.#mt` list values with a name, a layer and a slot. `F4F6BFCC` is a
   pattern that repeats over the slot, on the second texture coordinates; how it is laid and coloured is in
-  `openrage-app/src/gta6/patterns.rs`. 1,084 of the 13,070 sets have one, 909 of them from a material.
+  `openrage-app/src/gta6/patterns.rs`. 1,084 of the 13,070 sets have one, 909 of them from a material. `B3DDEC4E` seems
+  to be its strength (0.6 to 1, or 0).
 
 ### Bit sets in the metadata
 

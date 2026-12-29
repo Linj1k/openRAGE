@@ -143,7 +143,10 @@ fn terrain_atlas_of(model: &LoadedModel, d: &rage_formats::drawable::Drawable, n
 }
 
 /// A picture of how smooth a material of GTA VI is (see [`Decoder::shine`]), at most [`SHINE_SIDE`] wide and high.
-fn shine_of(material: &Texture) -> Option<Image> {
+/// That of `cloth` only says by how much it differs from its materials.
+fn shine_of(material: &Texture, cloth: bool) -> Option<Image> {
+    /// How smooth all cloth is here: chosen, as it is not known which number of its materials says it.
+    const CLOTH: u8 = 26;
     /// It is only a glint: finer is not seen.
     const SHINE_SIDE: usize = 256;
     let (w, h) = (material.width.max(1) as usize, material.height.max(1) as usize);
@@ -152,7 +155,8 @@ fn shine_of(material: &Texture) -> Option<Image> {
     let (nw, nh) = (w.div_ceil(step), h.div_ceil(step));
     let mut shine = Vec::with_capacity(nw * nh * 4);
     for (y, x) in (0..nh).flat_map(|y| (0..nw).map(move |x| (y * step, x * step))) {
-        let smooth = 255 - *rgba.get((y * w + x) * 4 + 1)?;
+        let rough = *rgba.get((y * w + x) * 4 + 1)?;
+        let smooth = if cloth { (CLOTH + 128).saturating_sub(rough) } else { 255 - rough };
         shine.extend([smooth, smooth, smooth, 255]);
     }
     Some(Image::decoded(nw, nh, shine))
@@ -199,17 +203,19 @@ impl Decoder<'_> {
     }
 
     /// How much a shader's surface shines. GTA VI has no picture of that but one of the material: red how much
-    /// it is a metal, green how rough it is, blue how much light it gets.
+    /// it is a metal, green how rough it is (see [`rage_formats::shaders::GTA6_CLOTH`] for clothes), blue how much
+    /// light it gets.
     fn shine(&mut self, d: &rage_formats::drawable::Drawable, s: &rage_formats::drawable::Shader) -> Option<usize> {
         let name = s.sampler(param::SPECULAR_TEX)?;
         if !rage_formats::drawable6::is_texture_name(name) {
             return self.decode(d, Some(name), false);
         }
-        let key = format!("{}#shine", name.to_ascii_lowercase());
+        let cloth = rage_formats::shaders::GTA6_CLOTH.contains(&s.name_hash);
+        let key = format!("{}#{}", name.to_ascii_lowercase(), if cloth { "cloth" } else { "shine" });
         if let Some(known) = self.by_name.get(&key) {
             return *known;
         }
-        let image = self.model.texture(d, name).and_then(shine_of);
+        let image = self.model.texture(d, name).and_then(|material| shine_of(material, cloth));
         let index = image.map(|image| {
             self.images.push(Arc::new(image));
             self.images.len() - 1

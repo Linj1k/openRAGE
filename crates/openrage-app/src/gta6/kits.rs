@@ -280,7 +280,8 @@ impl State {
         let set = |item: Xml| {
             let segments =
                 Segments::read(&item.descendants().filter(Xml::is_element).find_map(simple_value).unwrap_or_default());
-            Some((value_hash(item.attribute("key")?), segments)).filter(|_| !segments.is_empty())
+            let space = value_hash(item.attribute("key")?);
+            (!segments.is_empty()).then_some((space, segments))
         };
         State {
             space: child_hash(state, SPACE).unwrap_or_default(),

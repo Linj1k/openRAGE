@@ -9,7 +9,8 @@
 //! Some pictures have their colours, others only say where one of three goes (`DC2F61DA`, layers 0 to 2): the
 //! first where neither red nor blue is, the second where red is, the third where blue is. A flag's field and its
 //! stripes, and a striped picture whose third colour is unset and which has no blue, show that order.
-//! What else the sets say of a pattern (three more colours, how worn it is) is not used.
+//! With them, 18 of the 20 clothes that also have an average colour in a kit come closer to it than in plain colours.
+//! What else the sets say of a pattern (three more colours) is not used.
 
 use std::collections::HashMap;
 
@@ -23,6 +24,8 @@ const REPEATS: u32 = 0x79FF_CE9A;
 const BEGINS: u32 = 0x105B_83FA;
 const TURNED: u32 = 0x64D0_DF37;
 const COLOURS: u32 = 0xDC2F_61DA;
+/// How strong it is, it seems: most have 0.6 to 1 or do not say it.
+const STRENGTH: u32 = 0xB3DD_EC4E;
 /// The slot of what goes for all slots.
 const ANY: u8 = 255;
 /// A picture that only says where colours go has this green all over, more or less.
@@ -33,7 +36,7 @@ pub(super) fn is_picture(name: u32) -> bool {
 }
 
 pub(super) fn is_number(name: u32) -> bool {
-    [REPEATS, BEGINS, TURNED].contains(&name)
+    [REPEATS, BEGINS, TURNED, STRENGTH].contains(&name)
 }
 
 pub(super) fn is_colour(name: u32) -> bool {
@@ -82,6 +85,10 @@ pub(super) fn of_slots<'a>(own: &Words, materials: impl Iterator<Item = Option<&
         let picture = find(&own.pictures, PICTURE, None, slot)
             .or_else(|| find(&material?.pictures, PICTURE, None, slot))
             .filter(|key| *key != 0);
+        // Taken for one that is not there. That it is mixed with the colour below is not sure enough to do so.
+        if number(STRENGTH, None) == Some(0.0) {
+            continue;
+        }
         // Without its size there is no telling what it looks like.
         let (Some(picture), Some(across), Some(down)) = (picture, number(REPEATS, Some(0)), number(REPEATS, Some(1)))
         else {
@@ -232,6 +239,9 @@ mod tests {
         assert_eq!(third, None);
         let unsized_one = Words { numbers: Vec::new(), ..words(0, 5, 1.0) };
         assert_eq!(of_slots(&unsized_one, [None].into_iter()), [None; 8]);
+        // A strength of 0 takes away that of the material.
+        let without = Words { numbers: vec![said(STRENGTH, 255, 0, 0.0)], ..Words::default() };
+        assert_eq!(of_slots(&without, [Some(&material)].into_iter()), [None; 8]);
     }
 
     #[test]

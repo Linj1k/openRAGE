@@ -385,6 +385,10 @@ pub const GTA6_VEHICLE_GLASS: u32 = 0xfa9c_c069;
 /// GTA VI's shader of head, rear and other lights, their covers of glass among them.
 pub const GTA6_LIGHTS: u32 = 0x3892_06d1;
 
+/// GTA VI's shaders of clothes, which get their colours from a set of materials. Their picture of the material
+/// does not say how rough they are but how much rougher (above the middle) or smoother than their materials.
+pub const GTA6_CLOTH: [u32; 2] = [0x39dd_b9ca, 0xd5ed_50f4];
+
 /// GTA VI's shaders of the glass of props: bottles, jars, panes. Their pictures are plain, with an
 /// alpha of a quarter and less.
 pub const GTA6_PROP_GLASS: [u32; 2] = [0xe3ba_3129, 0x8f48_13d5];

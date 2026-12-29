@@ -138,7 +138,7 @@ fn plain_side(model: &LoadedModel, towards: [f32; 2]) -> Option<usize> {
     /// How much more contrast a picture has than a plain side, and how much at least.
     const MORE: f32 = 1.6;
     const PICTURE: f32 = 0.08;
-    let mut pictures: HashMap<&str, Option<(usize, usize, Vec<u8>)>> = HashMap::new();
+    let mut pictures: HashMap<&str, Option<Pixels>> = HashMap::new();
     let mut sides = [[Seen::default(); 2]; 2];
     let mut extent = [[f32::MAX, f32::MIN]; 2];
     let mut whole = 0.0;
@@ -186,14 +186,14 @@ fn plain_side(model: &LoadedModel, towards: [f32; 2]) -> Option<usize> {
     (flat && far > PICTURE && far > near * MORE).then_some(axis)
 }
 
+/// A picture: its width, height and pixels.
+type Pixels = (usize, usize, Vec<u8>);
+
 /// So many points of a triangle are looked at.
 const SAMPLES: usize = 300;
 
 /// The colours of a picture inside a triangle of texture coordinates; without what is cut out.
-fn samples<'a>(
-    (w, h, rgba): &'a (usize, usize, Vec<u8>),
-    uvs: &'a [[f32; 2]; 3],
-) -> impl Iterator<Item = [u8; 3]> + 'a {
+fn samples<'a>((w, h, rgba): &'a Pixels, uvs: &'a [[f32; 2]; 3]) -> impl Iterator<Item = [u8; 3]> + 'a {
     let (w, h) = (*w, *h);
     (0..SAMPLES).filter_map(move |i| {
         // Points spread evenly by two irrational steps; those beyond the diagonal are folded back.
