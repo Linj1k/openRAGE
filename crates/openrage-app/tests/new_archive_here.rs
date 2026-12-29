@@ -74,6 +74,25 @@ fn an_empty_archive_in_an_archive_of_rdr2_takes_files() {
 }
 
 #[test]
+fn gta4_gets_an_image_archive_that_takes_files() {
+    let game = game("gta4", "GTAIV.exe");
+    let made = create_in_folder(&game, &game.join("x64"), "new.img", "New").unwrap();
+    assert_eq!(made.mods_path(), Some("x64/new.img"));
+    assert!(create_in_folder(&game, &game.join("update/x64"), "new.img", "New").is_err(), "it is there now");
+    install::apply_at(&game, None, "x64/new.img/a.txt", Op::Set(b"a".to_vec()), "Import").unwrap();
+    match rage_mods::resolve(&game, "x64/new.img/a.txt", None).unwrap().0 {
+        Node::Gta4File(archive, i) => assert_eq!(archive.read(i).unwrap(), b"a"),
+        _ => panic!("no file of an image archive"),
+    }
+    let inside = empty_inside(&game, "x64/new.img/b.img", None).unwrap_err().to_string();
+    assert!(inside.contains("no archives inside archives"), "{inside}");
+    let journal = Journal::new(&game.join("update"));
+    while journal.undo_last().unwrap().is_some() {}
+    assert!(!made.path.exists());
+    fs::remove_dir_all(&game).unwrap();
+}
+
+#[test]
 fn other_games_and_names_that_are_taken_are_refused() {
     for exe in ["GTAIV.exe", "game_scarlett_master.exe"] {
         let game = game("other", exe);
@@ -82,6 +101,9 @@ fn other_games_and_names_that_are_taken_are_refused() {
         assert!(!game.join("x64/new.rpf").exists());
         fs::remove_dir_all(&game).unwrap();
     }
+    let gta5 = game("img", "GTA5.exe");
+    assert!(empty_inside(&gta5, "a.rpf/new.img", None).is_err());
+    fs::remove_dir_all(&gta5).unwrap();
     let game = game("taken", "GTA5.exe");
     fs::write(game.join("x64/there.rpf"), b"x").unwrap();
     assert!(create_in_folder(&game, &game.join("x64"), "There.rpf", "New").is_err());

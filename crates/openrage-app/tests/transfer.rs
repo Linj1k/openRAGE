@@ -291,6 +291,22 @@ fn stored_files_go_to_another_game_if_it_can_read_them() {
     assert_eq!(files(two.path()), before);
 }
 
+#[test]
+fn exported_files_are_pasted_beside_their_originals() {
+    let game = gta5("paste-exports");
+    let mut w = ArchiveWriter::new();
+    w.add_file("hud.gfx", b"GFX".to_vec()).unwrap();
+    w.add_file("a.ymt", b"meta".to_vec()).unwrap();
+    game.write("x64b.rpf", &w.build().unwrap());
+    let exports = Scratch::new("paste-exports-out");
+    exports.write("hud.swf", b"FWS");
+    exports.write("a.ymt.xml", b"<a/>");
+    let items = Clip::Files(vec![exports.join("hud.swf"), exports.join("a.ymt.xml")]);
+    copy(&items, &place(&game, "x64b.rpf", OVERLAY)).unwrap();
+    let files = ["hud.gfx", "hud.swf", "a.ymt", "a.ymt.xml"].map(|n| read(&game, &format!("x64b.rpf/{n}")).unwrap());
+    assert_eq!(files, [&b"GFX"[..], b"FWS", b"meta", b"<a/>"]);
+}
+
 /// An archive with a nested one that has a texture dictionary of GTA V Legacy (resource version 13).
 fn legacy_textures() -> Vec<u8> {
     let mut ytd = b"RSC7".to_vec();

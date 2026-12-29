@@ -32,6 +32,7 @@ use rage_resource::{Resource, ResourceError};
 use crate::drawable::{
     Bone, Drawable, Encoding, Mesh, Shader, Skeleton, VertexLayout, bad, floats, legacy_layout, push_attributes, vec3,
 };
+use crate::shaders::is_gta4_paint;
 use crate::ytd;
 
 mod fragment;
@@ -209,16 +210,11 @@ fn read_shader(res: &Resource, s: u64) -> Result<Shader, ResourceError> {
         if let Some(name) = texture_param(res, params + p * 4, types + p)? {
             shader.add_sampler(res.u32(hashes + p * 4).unwrap_or(0), name);
         }
-        if res.u32(hashes + p * 4).ok() == Some(joaat("matDiffuseColor")) && is_paint(shader.name_hash) {
+        if res.u32(hashes + p * 4).ok() == Some(joaat("matDiffuseColor")) && is_gta4_paint(shader.name_hash) {
             shader.name_hash = paint_of(res, ptr(res, params + p * 4)?);
         }
     }
     Ok(shader)
-}
-
-/// Vehicle paint: `gta_vehicle_paint1` to `…paint3` (with other textures, not other colours).
-fn is_paint(shader: u32) -> bool {
-    ["gta_vehicle_paint1", "gta_vehicle_paint2", "gta_vehicle_paint3"].iter().any(|n| joaat(n) == shader)
 }
 
 /// The paint shader that stands for the colour a vehicle's paint takes: its

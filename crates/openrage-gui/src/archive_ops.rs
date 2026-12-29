@@ -279,12 +279,17 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
-    /// For GTA VI, exported XML, OBJ and pictures become the format of the file there.
+    /// Exported XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
     Read(PathBuf),
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
-fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(String, Op)> {
+fn resolve_op(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: String,
+    op: OpTarget,
+) -> anyhow::Result<(String, Op)> {
     let op = match op {
         OpTarget::Op(op) => op,
         OpTarget::Rename(to) => {
@@ -292,7 +297,7 @@ fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(S
             Op::Rename(to.inner)
         }
         OpTarget::Read(path) => {
-            let (vpath, data) = openrage_app::gta6::convert::read(game_dir, &vpath, &path)?;
+            let (vpath, data) = openrage_app::reimport::read_file(game_dir, keys, &vpath, &path)?;
             return Ok((vpath, Op::Set(data)));
         }
     };
@@ -363,7 +368,7 @@ fn apply_grouped(
 ) -> anyhow::Result<install::Applied> {
     let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
     for (vpath, op) in ops {
-        let (vpath, op) = resolve_op(game_dir, vpath, op)?;
+        let (vpath, op) = resolve_op(game_dir, keys.clone(), vpath, op)?;
         let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
         match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
             Some((_, list)) => list.push((t.inner, op)),

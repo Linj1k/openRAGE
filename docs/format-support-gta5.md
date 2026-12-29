@@ -37,18 +37,20 @@ holds the same.
 | Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model`, `--collision`) |
 | Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
-| `.ymt` and others in RBF | ✅ XML | – | – | – | GUI, CLI |
+| `.ymt` and others in RBF | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | Text files (`.meta`, `.xml`, `.dat`, …) | ✅ | ✅ | – | ✅ | GUI editor, CLI (`put`) |
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | – | – | GUI editor; reading also CLI (`text`) |
 | Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
 | Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
-| Animations `.ycd` | ✅ | – | – | – | GUI, CLI (`clips`) |
-| Paths `.ynd`, `.ynv`, vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
-| Particles `.ypt` | ◐ lists, textures, models | – | – | – | GUI, CLI (`particles`) |
+| Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
+| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
+| Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
+| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
+| Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
 | Scripts `.ysc` | ◐ code listing | – | – | – | GUI, CLI (`script`) |
-| Scaleform `.gfx` | ◐ facts, as `.swf` | – | – | – | GUI, CLI (`media`) |
+| Scaleform `.gfx` | ◐ facts, as `.swf` | – | ✅ `.swf` with the Scaleform tags still in it | – | GUI (Replace… with the `.swf`), CLI (`media --import-swf`) |
 | Video `.bik` | ✅ | – | – | – | GUI, CLI (`media`) |
 | Cloth `.yld`, frame filters `.yfd`, move networks `.mrf`, shaders `.fxc` | – | – | – | – | – |
 
@@ -97,6 +99,8 @@ Every file of the kind in both games, written anew and read again:
 | Models (`.ydr`, `.yft`, `.ydd`) as openFormats and back onto themselves | 171,057 of 171,122 (65 refused with a message) | 168,714 of 168,779 (65 refused with a message) |
 | Maps, types and other RSC meta as XML and back | 27,651 of 27,651 (26,523 with the same blocks, the others with the same content) | 25,146 of 25,146 (24,246 with the same blocks) |
 | PSO as XML and back | 5,513 of 5,513 (4,618 byte for byte, the others with the same XML) | 4,943 of 4,943 (3,973 byte for byte) |
+| RBF as XML and back | 236 of 236 byte for byte | 190 of 191 byte for byte (one with a name XML cannot hold is refused) |
+| `.ynd` and `.ynv` as XML and back | 11,868 of 11,868 | 11,347 of 11,347 |
 | Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
 
 The refused models have a vertex on a bone their skeleton lacks (bone 255 in
@@ -118,7 +122,8 @@ Run it yourself (a path after the options checks one archive):
 openrage verify --models --openformats   # models as text and back, then written back
 openrage verify --collisions --rebuild
 openrage verify --meta --rebuild         # metadata to XML and back
-openrage verify --textures --rebuild
+openrage verify --textures --rebuild     # also in models and particle dictionaries
+openrage verify --paths                  # reads them, and .ynd and .ynv as XML and back
 ```
 
 ## Limits
@@ -151,6 +156,25 @@ its XML does not show is refused before anything is written. The encrypted list
 the game's files carry at the end of their header is left out when the data
 changes; CodeWalker's files do not have it either.
 
+**Particles.** Textures are replaced, added and removed; one the particles use cannot be removed. The file's memory
+pages can only grow as far as the game's page sizes allow, so a much larger texture may not fit (the message says how
+much room there is).
+
+**Traffic nodes and navigation meshes.** A `.ynd` is written anew from its XML, so nodes and links can be added and
+removed. In a `.ynv` only values change: flags, positions, portals. Moving a corner into another part of the file's
+search grid is refused.
+
+**Animations.** An animation takes new frames, more or fewer of them, for the tracks (bones) it has; a clip takes new
+start, end and speed. Animations have no name in the file and go by their hash. New clips, animations and tracks are
+refused, and so is an animation that does not fit into the pages the file can still get: in 307 of the 24,941
+files of the Legacy edition there is no room for even their first animation written anew. A full file gets a
+larger memory page, of up to 512 KB: that size is common in the game's other resources, but its own clip
+dictionaries stop at 256 KB, and this was not tried in the game. A clip's tags and properties are not in the
+XML; they stay as they are.
+
+**Flash.** An editor that drops the tags only Scaleform knows (from 1000 on) would break the movie; such a `.swf` is
+refused.
+
 **Sounds.** Only containers of single sounds. Streamed ones are refused.
 
 ## What is missing, by value for modding
@@ -158,9 +182,9 @@ changes; CodeWalker's files do not have it either.
 1. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
    (needed to add entities or interiors to a file that describes none).
 2. **Streamed audio** in `.awc` (radio, music).
-3. **Animations `.ycd`.**
-4. **Traffic and navigation** `.ynd`, `.ynv`: needed by every new road or interior.
+3. **Animations `.ycd`** with new clips and tracks.
+4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
-6. **Particles `.ypt`:** first the textures inside.
+6. **Particles `.ypt`:** the effects themselves.
 7. **Audio data `.rel`:** many types are still unknown fields.
-8. `.yvr`, `.ywr`, RBF, `.yld`, `.yed`: small demand.
+8. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.

@@ -462,8 +462,10 @@ impl Paste<'_> {
             return Ok((vpath, Op::SetRaw(stored?)));
         }
         if let (Clip::Files(_), Content::Disk(path)) = (self.clip, content) {
-            // Like an import: exported XML, OBJ and pictures become GTA VI's own format.
-            let (vpath, data) = crate::gta6::convert::read(&self.place.game_dir, &vpath, path)?;
+            // Like an import: exported XML, OBJ and pictures become GTA VI's own format. In the other games the
+            // file keeps its name, so an export (`a.gfx` as `a.swf`) is a file of its own beside the original.
+            let keys = self.place.keys.clone();
+            let (vpath, data) = crate::reimport::read_file(&self.place.game_dir, keys, &vpath, path)?;
             return match accepts::refusal(self.game, split_name(rel).1, &data) {
                 Some(reason) => bail!(reason),
                 None => Ok((vpath, Op::Set(data))),

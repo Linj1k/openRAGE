@@ -298,6 +298,28 @@ fn write_new_data(file: &mut File, items: &mut [Item]) -> Result<u64, RpfError> 
     Ok(appended)
 }
 
+/// A new image archive holding `files` (names and contents), as bytes. Names have to differ, ignoring ASCII case.
+pub fn build_img(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, RpfError> {
+    let mut items: Vec<Item> = Vec::with_capacity(files.len());
+    for (name, data) in files {
+        if name.is_empty() || name.contains(['/', '\\', '\0']) || find_item(&items, name).is_some() {
+            return Err(RpfError::BadPath(format!("{name:?}: not a name an image archive can hold once more").into()));
+        }
+        items.push(item_for(name, data.clone())?);
+    }
+    let toc_len = table(&items).len();
+    let end = place_new_data(&mut items, HEADER + toc_len as u64);
+    let mut out = header(items.len(), toc_len);
+    out.extend(table(&items));
+    for data in items.iter().filter_map(|i| i.data.as_ref()) {
+        out.resize(out.len().next_multiple_of(BLOCK as usize), 0);
+        out.extend(data);
+    }
+    out.resize(end as usize, 0);
+    Ok(out)
+}
+
+/// The header in front of an (unencrypted) table of `count` entries.
 fn header(count: usize, toc_len: usize) -> Vec<u8> {
     let mut head = Vec::with_capacity(HEADER as usize);
     head.extend(MAGIC.to_le_bytes());
