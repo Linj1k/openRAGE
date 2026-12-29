@@ -3,7 +3,7 @@
 pub mod hmap;
 pub mod msk;
 pub mod nod;
-mod path_xml;
+pub(crate) mod path_xml;
 pub mod paths;
 pub mod pt6;
 pub mod sp6;
@@ -16,3 +16,5 @@ pub mod ypt;
 pub mod ypt_edit;
 pub mod ypt_model;
 pub mod ypt_script;
+pub mod yvr;
+pub mod ywr;

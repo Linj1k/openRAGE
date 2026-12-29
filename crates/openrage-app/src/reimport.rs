@@ -18,7 +18,7 @@ use crate::gta4::TextForm;
 enum Back {
     /// A Scaleform movie, from a Flash file.
     Movie,
-    /// GTA V path nodes or a navigation mesh, from their XML.
+    /// Path nodes, a navigation mesh or another resource with an XML form, from that XML.
     Text(TextForm),
     /// Metadata, from its XML.
     Metadata,
@@ -38,7 +38,7 @@ fn back_of(vpath: &str, name: &str) -> Option<Back> {
     if !has_extension(name, "xml") {
         return None;
     }
-    match TextForm::of(vpath).filter(|f| f.is_gta5()) {
+    match TextForm::of(vpath).filter(|f| f.is_xml()) {
         Some(form) => Some(Back::Text(form)),
         None if has_extension(vpath, "ycd") => Some(Back::Clips),
         None => crate::metadata::is_metadata(vpath).then_some(Back::Metadata),
@@ -130,12 +130,15 @@ fn convert(back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use rage_formats::forms::Kind;
+
     use super::*;
 
     #[test]
     fn exports_are_recognised_by_both_names() {
         assert_eq!(back_of("a.rpf/hud.GFX", "hud.swf"), Some(Back::Movie));
         assert_eq!(back_of("a.rpf/nodes1.ynd", "nodes1.ynd.XML"), Some(Back::Text(TextForm::PathsV)));
+        assert_eq!(back_of("a.rpf/a.ywr", "a.ywr.xml"), Some(Back::Text(TextForm::Resource(Kind::Waypoints))));
         assert_eq!(back_of("a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {
@@ -163,6 +166,17 @@ mod tests {
         let movie = |signature: &[u8; 3]| [&signature[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();
         assert_eq!(convert(Back::Movie, &movie(b"GFX"), movie(b"FWS")).unwrap(), movie(b"GFX"));
         assert!(convert(Back::Movie, &movie(b"GFX"), b"nothing".to_vec()).is_err());
+    }
+
+    #[test]
+    fn the_xml_of_a_resource_goes_back_into_the_file_of_either_game() {
+        use crate::forms::tests::{ROUTE, empty_routes};
+        let route = Back::Text(TextForm::Resource(Kind::Waypoints));
+        for original in empty_routes() {
+            let file = convert(route, &original, ROUTE.into()).unwrap();
+            assert!(file != original && file[..4] == original[..4]);
+            assert_eq!(convert(route, &file, ROUTE.into()).unwrap(), file, "nothing changed");
+        }
     }
 
     #[test]

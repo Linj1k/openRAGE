@@ -42,7 +42,8 @@ disk.
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
-| Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
+| Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: CLI (`text`, `xml`) | yes: CLI `xml --set`, points added and removed too | XML (CLI) | no |
+| Scripts `.ysc`, navigation and the rest | as files only | no | no | no |
 
 ## Tried in the game
 

@@ -46,7 +46,7 @@ holds the same.
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
 | Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
-| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
+| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | ✅ | ✅ XML, points added and removed too | – | GUI (Edit as text, Import XML…), CLI (`text`, `import-xml`) |
 | Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
 | Scripts `.ysc` | ◐ code listing | – | – | – | GUI, CLI (`script`) |
@@ -187,4 +187,4 @@ refused.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
 6. **Particles `.ypt`:** the effects themselves.
 7. **Audio data `.rel`:** many types are still unknown fields.
-8. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.
+8. `.yld`, `.yed`: small demand.
