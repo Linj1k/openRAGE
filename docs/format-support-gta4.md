@@ -15,7 +15,8 @@ again and read back, and the result compared with the original.
 Whatever the format, any file can be taken out, replaced, renamed, added and
 removed: in the window, or with `openrage put`, `rm`, `mv`. Changes go to the
 update folder, or to the game's files with the originals kept; both can be
-undone.
+undone. In the file list they can also be copied, cut and pasted, folders too
+(an `.img` has none).
 
 ## Archives
 
