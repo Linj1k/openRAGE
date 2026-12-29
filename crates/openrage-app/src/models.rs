@@ -82,7 +82,7 @@ pub struct LoadedModel {
     pub paints: Vec<crate::assets::paint::Paint>,
     /// The combination of [`Self::paints`] the default look shows.
     pub paint: Option<usize>,
-    /// The pictures a GTA V vehicle's livery layer can show, and which it shows.
+    /// The pictures a vehicle's livery layer can show (GTA IV and V), and which it shows.
     pub liveries: Liveries,
 }
 
@@ -1914,7 +1914,9 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
     if lower.ends_with(".wdd") {
         gta4_mark_heads(&mut drawables, &external);
     }
-    Ok(assembled_model((drawables, parts), external, skeleton))
+    livery::put_first_sign(&mut drawables);
+    let liveries = livery::find(&drawables, &external);
+    Ok(LoadedModel { liveries, ..assembled_model((drawables, parts), external, skeleton) })
 }
 
 fn gta4_textures(
