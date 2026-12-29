@@ -57,6 +57,9 @@ impl Source for Gta6 {
 
     fn load(&self, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
         let path = asset.model_path.as_ref().with_context(|| format!("{} has no model", asset.name))?;
+        if asset.category == Category::Weapons {
+            return crate::models::load(game_dir, None, &crate::gta6::guns::finest(game_dir, path));
+        }
         if asset.category != Category::Vehicles {
             return crate::models::load(game_dir, None, path);
         }
