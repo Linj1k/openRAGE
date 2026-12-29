@@ -598,12 +598,17 @@ pub(crate) fn cmd_import_text(
     let kind = openrage_app::textfile::TextFile::of(path, true).context(
         "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
          animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv), \
-         GTA V path nodes (.ynd) and navigation meshes (.ynv)",
+         GTA V path nodes (.ynd) and navigation meshes (.ynv), and GTA VI height map and mask tiles (.#hdat, .#msk), \
+         animation filters (.#fd) and joint limits (.#jd)",
     )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
+        Node::Rpf9File(rpf, i) => {
+            super::view::register_names(game_dir);
+            openrage_app::rpf9::file(&rpf, i)?
+        }
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };

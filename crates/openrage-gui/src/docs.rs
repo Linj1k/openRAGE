@@ -285,12 +285,20 @@ pub(crate) fn write_export(
 pub(crate) fn text_file(name: &str) -> Option<TextFile> {
     // By the label: the app state is borrowed while the rows of the list are made.
     let game = game_label();
+    if game == "GTA VI" {
+        return openrage_app::gta6::forms::Form::of(name).map(TextFile::Gta6).or_else(|| TextFile::of(name, false));
+    }
     let forms = TextForm::of(name).is_some_and(|f| match game.as_str() {
         "GTA IV" => !f.is_xml(),
         "GTA V" | "GTA V Enhanced" => f.is_gta5(),
         _ => false,
     });
     TextFile::of(name, forms)
+}
+
+/// Reads a file to turn it into text, or to put a text back into it.
+pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
+    if matches!(kind, TextFile::Gta6(_)) { read_gta6_file(vpath) } else { read_file(ui, vpath) }
 }
 
 /// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).
@@ -301,7 +309,7 @@ pub(crate) fn export_text(ui: &AppWindow, vpath: String) {
         return;
     }
     let game = with_app(|a| a.game_dir.clone());
-    let text = match read_file(ui, &vpath).and_then(|d| kind.to_text(game.as_deref(), &d)) {
+    let text = match read_text_original(ui, kind, &vpath).and_then(|d| kind.to_text(game.as_deref(), &vpath, &d)) {
         Ok(t) => t,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };

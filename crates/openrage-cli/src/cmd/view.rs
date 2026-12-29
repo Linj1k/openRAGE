@@ -935,7 +935,29 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
     }
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        return gta6_text(game_dir, path, out);
+    }
     text_table(game_dir, path, out, keys)
+}
+
+/// A file of GTA VI as text (see [`openrage_app::gta6::forms::Form`]).
+fn gta6_text(game_dir: &Path, path: &str, out: Option<&Path>) -> Result<()> {
+    let form = openrage_app::gta6::forms::Form::of(path).context(
+        "not a file of GTA VI with a text form (height map and mask tiles, animation filters, joint limits, or a \
+         kind that `info` lists the contents of)",
+    )?;
+    register_names(game_dir);
+    let text = form.to_text(path, &openrage_app::gta6::install::read_file(game_dir, path)?)?;
+    let lines = text.lines().count();
+    write_or_print(out, &text, lines, "lines")
+}
+
+/// Makes the names of the game's index known, if there is one.
+pub(super) fn register_names(game_dir: &Path) {
+    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+        rage_formats::names::register(names);
+    }
 }
 
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
@@ -954,9 +976,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
             others.join(", ")
         )
     })?;
-    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
-        rage_formats::names::register(names);
-    }
+    register_names(game_dir);
     let data = if yldb { texttable::rdr2_file(game_dir, path)? } else { read_text_source(game_dir, path, keys)? };
     let (text, count) = texttable::to_text(kind, &data)?;
     write_or_print(out, &text, count, "entries")
@@ -1004,9 +1024,7 @@ pub(crate) fn cmd_import_xml(
 ) -> Result<()> {
     let xml = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let data = if openrage_app::gta6::install::is_gta6(game_dir) {
-        if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
-            rage_formats::names::register(names);
-        }
+        register_names(game_dir);
         // With the changes there are, as the XML was exported; else a file on disk.
         let original = match openrage_app::gta6::install::read_file(game_dir, path) {
             Err(_) if Path::new(path).is_file() => fs::read(path)?,
