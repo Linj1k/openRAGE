@@ -71,11 +71,7 @@ pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
 
 /// `name` is the file's, for formats whose XML says it.
 fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
-    if data.starts_with(b"RSC7") {
-        return from_meta_resource(&Resource::from_rsc7(data)?, name);
-    }
-    // Red Dead Redemption 2's resources as files of their own (in `lml/replace` or a `stream` folder).
-    if let Some(res) = rage_rpf::rpf8::parse_resource_file(data) {
+    if let Some(res) = resource_of(data)? {
         return from_meta_resource(&res, name);
     }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
@@ -87,14 +83,27 @@ fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
         return from_pso(data, rdr2 || rage_formats::pso::is_rdr2(data));
     }
     if rage_formats::rbf::is_rbf(data) {
-        let (text, errors, root) = rage_formats::rbf::to_xml(data)?;
-        return Ok(Xml { text, encoding: Encoding::Rbf, root: Some(root), errors });
+        return from_rbf(data);
     }
     if is_xml_text(data) {
         let text = String::from_utf8_lossy(data).into_owned();
         return Ok(Xml { text, encoding: Encoding::Text, root: None, errors: Vec::new() });
     }
     bail!("unknown metadata encoding")
+}
+
+/// The resource a file holds: GTA V's (RSC7), or one of Red Dead Redemption 2 as a file of its own (in
+/// `lml/replace` or a `stream` folder). `None` for a file that is no resource.
+fn resource_of(data: &[u8]) -> Result<Option<Resource>> {
+    if data.starts_with(b"RSC7") {
+        return Ok(Some(Resource::from_rsc7(data)?));
+    }
+    Ok(rage_rpf::rpf8::parse_resource_file(data))
+}
+
+fn from_rbf(data: &[u8]) -> Result<Xml> {
+    let (text, errors, root) = rage_formats::rbf::to_xml(data)?;
+    Ok(Xml { text, encoding: Encoding::Rbf, root: Some(root), errors })
 }
 
 fn from_psin(data: &[u8]) -> Result<Xml> {

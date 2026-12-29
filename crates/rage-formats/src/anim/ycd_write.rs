@@ -540,12 +540,17 @@ fn difference(written: &NewAnimation, read: &Animation) -> Option<String> {
     None
 }
 
-/// Checks that the file's own XML changes nothing, and that a changed duration of the first animation is the only
-/// thing that reads differently.
-fn check_xml(res: &Resource, mut edit: Edit) -> Result<(), ResourceError> {
-    if write_rdr2(res, &edit)?.system != res.system {
+/// Checks that `edit`, the file's own XML, changes nothing.
+fn check_unchanged(res: &Resource, edit: &Edit) -> Result<(), ResourceError> {
+    if write_rdr2(res, edit)?.system != res.system {
         return Err(bad("the unchanged XML changes something"));
     }
+    Ok(())
+}
+
+/// Checks that a changed duration of the first animation in `edit`, the file's own XML, is the only thing that
+/// reads differently.
+fn check_one_change(res: &Resource, mut edit: Edit) -> Result<(), ResourceError> {
     let Some(first) = edit.animations.first_mut() else { return Ok(()) };
     first.duration += 1.0;
     let (name, duration) = (first.name.clone(), first.duration);
@@ -566,7 +571,8 @@ fn check_xml(res: &Resource, mut edit: Edit) -> Result<(), ResourceError> {
 /// anew from that XML reads back the same; returns how many animations were written.
 pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
     let edit = parse_xml(&to_xml(res, None)?)?;
-    check_xml(res, edit.clone())?;
+    check_unchanged(res, &edit)?;
+    check_one_change(res, edit.clone())?;
     let written = write_all(res, &edit)?;
     let clips = |res: &Resource| parse_ycd_rdr2(res).map(|d| format!("{:?}", d.clips));
     if clips(res)? != clips(&written)? {
