@@ -442,7 +442,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv), GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,
@@ -780,6 +780,9 @@ pub(crate) enum Command {
         install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
+    ///
+    /// An exported file (`x.ymt.xml` or `x.swf` for `x.ymt` or `x.gfx`) becomes the game's format again, with the
+    /// file that is there as its template; without one it is refused, except a movie.
     ///
     /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
     /// form (`x.#mt.xml`, `x.#dr.obj`, `x.swf`, a picture for a `.#td`) becomes the game's format again.

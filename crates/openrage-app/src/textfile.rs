@@ -1,6 +1,6 @@
 //! Binary game files with a text form that turns back into the file: the text tables of all
-//! games ([`crate::texttable`]), GTA IV's placements, animations, effects, path nodes and
-//! navigation meshes, and GTA V's path nodes and navigation meshes ([`crate::gta4::TextForm`]). Exported and imported the same way.
+//! games ([`crate::texttable`]) and the files of GTA IV and GTA V that [`crate::gta4::TextForm`] lists.
+//! Exported and imported the same way.
 
 use std::path::Path;
 
@@ -48,6 +48,7 @@ impl TextFile {
         match self {
             Self::Table(kind) => kind.text_extension(),
             Self::Form(form) if form.is_gta5() => "xml",
+            Self::Form(TextForm::WebPage) => "html",
             Self::Form(_) | Self::Gta6(_) => "txt",
         }
     }

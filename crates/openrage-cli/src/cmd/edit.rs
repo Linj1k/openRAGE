@@ -463,7 +463,6 @@ pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<Gta
 }
 
 pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
-    use openrage_app::journal::Kind;
     let entries = match rage_mods::mods_dir(game_dir) {
         Some(mods) => openrage_app::journal::Journal::new(&mods).entries()?,
         None if json() => Vec::new(),
@@ -477,7 +476,7 @@ pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
     }
     let mut out = Rows::start();
     for e in entries {
-        let in_game = matches!(e.kind, Kind::Edited { in_game: true, .. } | Kind::FileWritten { in_game: true, .. });
+        let in_game = e.kind.in_game();
         let place = if in_game { " (game folder)" } else { "" };
         out.row(
             || format!("#{:<4} {}{place}  {}", e.id, e.archive, e.description),

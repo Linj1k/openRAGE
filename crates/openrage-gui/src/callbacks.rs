@@ -163,7 +163,8 @@ fn select_row_if_other(ui: &AppWindow, i: i32) {
 
 /// Double click / Enter on a row.
 fn open_row(ui: &AppWindow, i: i32) {
-    let handled = open_sound_row(ui, i)
+    let handled = open_package_row(ui, i)
+        || open_sound_row(ui, i)
         || (container_window::enabled() && open_container_window_row(ui, i))
         || open_scene_row(ui, i)
         || open_document_row(ui, i)
@@ -197,6 +198,23 @@ fn open_other_way(ui: &AppWindow, i: i32) {
     } else if let Some(p) = open_target(i) {
         navigate(ui, &p, true);
     }
+}
+
+/// An OpenIV package on disk: the installer, which shows what it changes and asks first.
+fn open_package_row(ui: &AppWindow, i: i32) -> bool {
+    let Some(path) = package_of_row(i) else { return false };
+    select_row_if_other(ui, i);
+    open_package(ui, path);
+    true
+}
+
+/// The OpenIV package on disk a row stands for.
+fn package_of_row(i: i32) -> Option<PathBuf> {
+    let mods = with_app(|a| a.game_dir.as_deref().and_then(rage_mods::mods_dir));
+    with_row(i, |listing, item| {
+        let package = item.kind == ItemKind::File && item.name.to_ascii_lowercase().ends_with(".oiv");
+        trash_ui::item_paths(listing, item, mods.as_deref()).into_iter().next().filter(|_| package)
+    })
 }
 
 fn open_sound_row(ui: &AppWindow, i: i32) -> bool {
@@ -1021,6 +1039,7 @@ fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
             favourites_ui::add_row(ui, row, a)
         }
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
+        "cut" | "copy" => clipboard_ui::take(ui, action == "cut"),
         _ => row_extract_as(ui, action),
     }
 }
@@ -1040,7 +1059,7 @@ fn focus_row(ui: &AppWindow, row: usize, action: &str) {
 /// Whether a context-menu action works on all rows selected together (removing textures works on one).
 fn on_selection(ui: &AppWindow, action: &str) -> bool {
     match action {
-        "extract" | "trash" => true,
+        "extract" | "trash" | "copy" | "cut" => true,
         // The textures selected in an open dictionary; files selected together have the "Export to" menu instead.
         "export:png" | "export:dds" => ui.get_texture_mode(),
         "delete" => !ui.get_texture_mode(),

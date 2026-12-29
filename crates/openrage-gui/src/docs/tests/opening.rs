@@ -139,6 +139,19 @@ fn a_gta6_file_with_a_text_form_opens_as_text_with_its_original_bytes_kept() {
 }
 
 #[test]
+fn a_double_click_on_a_file_with_a_text_form_opens_its_text() {
+    let dir = Scratch::new("docs-open-form");
+    // A moment of a vehicle recording: zeros.
+    dir.write("carrec1.rrr", &[0; 32]);
+    let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
+    open_text_file(&ui, "carrec1.rrr".into());
+    let text = crate::editor::newest().expect("an editor").get_text();
+    assert_eq!(text, rage_formats::world::carrec::to_text(&rage_formats::world::carrec::parse(&[0; 32]).unwrap()));
+    assert_eq!(ui.get_status(), "");
+}
+
+#[test]
 fn xml_opens_in_the_xml_window() {
     let dir = Scratch::new("docs-open-xml");
     dir.write("data.xml", XML);
