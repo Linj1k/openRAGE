@@ -291,6 +291,42 @@ fn stored_files_go_to_another_game_if_it_can_read_them() {
     assert_eq!(files(two.path()), before);
 }
 
+/// An archive with a nested one that has a texture dictionary of GTA V Legacy (resource version 13).
+fn legacy_textures() -> Vec<u8> {
+    let mut ytd = b"RSC7".to_vec();
+    for word in [13u32, 0, 0xD000_0000] {
+        ytd.extend(word.to_le_bytes());
+    }
+    let mut inner = ArchiveWriter::new();
+    inner.add_resource_file("a.ytd", ytd).unwrap();
+    let mut outer = ArchiveWriter::new();
+    outer.add_file("deep/inner.rpf", inner.build().unwrap()).unwrap();
+    outer.build().unwrap()
+}
+
+#[test]
+fn archives_with_files_of_the_other_edition_stay_out() {
+    let (legacy, enhanced) = (gta5("paste-legacy"), Scratch::new("paste-enhanced"));
+    enhanced.write("GTA5_Enhanced.exe", b"");
+    enhanced.write("common.rpf", &archive());
+    legacy.write("x64/textures.rpf", &legacy_textures());
+    let mut w = ArchiveWriter::new();
+    w.add_file("textures.rpf", legacy_textures()).unwrap();
+    legacy.write("x64b.rpf", &w.build().unwrap());
+    let before = files(enhanced.path());
+    let from_outside = Clip::Files(vec![legacy.join("x64/textures.rpf")]);
+    for items in [clip(&legacy, &["x64/textures.rpf"]), clip(&legacy, &["x64b.rpf/textures.rpf"]), from_outside] {
+        for (dir, into) in [("common.rpf", OVERLAY), ("x64", MODS)] {
+            let error = copy(&items, &place(&enhanced, dir, into)).unwrap_err().to_string();
+            assert!(error.contains("a.ytd is a file of GTA V Legacy"), "{error}");
+        }
+        copy(&items, &place(&legacy, "common.rpf/new", OVERLAY)).unwrap();
+        undo_last(legacy.path()).unwrap().unwrap();
+    }
+    assert_eq!(files(enhanced.path()), before);
+    copy(&clip(&legacy, &["common.rpf/one.rpf"]), &place(&enhanced, "common.rpf/new", OVERLAY)).unwrap();
+}
+
 #[test]
 fn rdr2_takes_folders_and_nested_archives_into_lml_replace() {
     let game = rdr2("paste-rdr2");

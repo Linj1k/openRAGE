@@ -2,6 +2,7 @@
 
 use rage_core::game::{Game, Gta5Edition};
 use rage_rpf::rpf9::loose;
+use rage_rpf::{Rpf7, RpfError};
 
 /// The game a resource or an archive belongs to, as far as its first bytes tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,8 +34,13 @@ impl Family {
 }
 
 /// The resource versions of GTA V files that differ between its editions: extension, Legacy, Enhanced.
-const EDITIONS: [(&str, u32, &[u32]); 4] =
-    [(".ydr", 165, &[159, 154]), (".ydd", 165, &[159, 154]), (".yft", 162, &[171]), (".ytd", 13, &[5])];
+const EDITIONS: [(&str, u32, &[u32]); 5] = [
+    (".ydr", 165, &[159, 154]),
+    (".ydd", 165, &[159, 154]),
+    (".yft", 162, &[171]),
+    (".ytd", 13, &[5]),
+    (".ypt", 68, &[71]),
+];
 
 /// Why `game` does not take the file `name` with this content, if it does not. Files that are no resource and
 /// no archive are taken by every game.
@@ -43,7 +49,32 @@ pub(super) fn refusal(game: Game, name: &str, data: &[u8]) -> Option<String> {
     if let Some(from) = family_of(name, data).filter(|f| *f != family) {
         return Some(format!("{name} is a file of {}, which {} cannot read", from.name(), family.name()));
     }
-    let edition = edition_of(name, data)?;
+    if !data.starts_with(b"RSC7") {
+        return None;
+    }
+    edition_refusal(game, name, u32::from_le_bytes(data.get(4..8)?.try_into().ok()?))
+}
+
+/// Why `game` does not take the archive `rpf`: what is in it belongs to the other edition of GTA V. The version
+/// of a script does not tell its edition; `scripts` says that they come from the other one.
+pub(super) fn archive_refusal(game: Game, rpf: &Rpf7, scripts: bool) -> Result<Option<String>, RpfError> {
+    for (id, entry) in rpf.entries().iter().enumerate() {
+        let reason = if entry.is_archive() {
+            archive_refusal(game, &rpf.open_child(id)?, scripts)?
+        } else if scripts && entry.name.to_ascii_lowercase().ends_with(".ysc") {
+            Some(format!("{}: scripts of one edition of GTA V do not run in the other", entry.name))
+        } else {
+            entry.resource_version().and_then(|v| edition_refusal(game, &entry.name, v))
+        };
+        if reason.is_some() {
+            return Ok(reason);
+        }
+    }
+    Ok(None)
+}
+
+fn edition_refusal(game: Game, name: &str, version: u32) -> Option<String> {
+    let edition = edition_of(name, version)?;
     let wrong = matches!(game, Game::Gta5(own) if own != edition);
     let shown = |e| if e == Gta5Edition::Legacy { "Legacy" } else { "Enhanced" };
     let own = if edition == Gta5Edition::Legacy { Gta5Edition::Enhanced } else { Gta5Edition::Legacy };
@@ -75,11 +106,7 @@ fn family_of(name: &str, data: &[u8]) -> Option<Family> {
 }
 
 /// The edition of GTA V a resource was made for, where that is known.
-fn edition_of(name: &str, data: &[u8]) -> Option<Gta5Edition> {
-    if !data.starts_with(b"RSC7") {
-        return None;
-    }
-    let version = u32::from_le_bytes(data.get(4..8)?.try_into().ok()?);
+fn edition_of(name: &str, version: u32) -> Option<Gta5Edition> {
     let lower = name.to_ascii_lowercase();
     let (_, legacy, enhanced) = EDITIONS.iter().find(|(ext, ..)| lower.ends_with(ext))?;
     if version == *legacy {
@@ -134,6 +161,7 @@ mod tests {
             "a.ytd is a file of GTA V Legacy, which GTA V Enhanced cannot read as it is"
         );
         assert!(refusal(LEGACY, "a.yft", &rsc7(171)).is_some());
+        assert!(refusal(ENHANCED, "a.ypt", &rsc7(68)).is_some() && refusal(LEGACY, "a.ypt", &rsc7(71)).is_some());
         assert_eq!(refusal(ENHANCED, "a.ybn", &rsc7(43)), None, "the same in both");
         assert_eq!(refusal(ENHANCED, "a.ytd", &rsc7(99)), None, "not known");
     }

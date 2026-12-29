@@ -430,7 +430,29 @@ impl Paste<'_> {
         Ok((ops, left_out))
     }
 
+    /// Refuses an archive with files of the other edition of GTA V, which carries them past [`Self::read`].
+    fn check_archive(&self, rel: &str, content: &Content) -> Result<()> {
+        let from = match self.clip {
+            Clip::Game { source, .. } => Some(game_of(&source.game_dir)),
+            Clip::Files(_) => None,
+        };
+        // What comes from yet another game is refused by its own first bytes.
+        let checked = matches!(self.game, Game::Gta5(_)) && matches!(from, None | Some(Game::Gta5(_)));
+        if !checked || from == Some(self.game) {
+            return Ok(());
+        }
+        let Some(archive) = content.gta5_archive(self.place.keys.clone()) else { return Ok(()) };
+        let refused = archive.and_then(|a| accepts::archive_refusal(self.game, &a, from.is_some()));
+        match refused {
+            Ok(Some(reason)) => bail!("{rel}: {reason}"),
+            Err(e) if from.is_some() => Err(e).with_context(|| format!("{rel} cannot be checked")),
+            // A file from outside may be damaged or no archive at all: it is copied as it is.
+            _ => Ok(()),
+        }
+    }
+
     fn set_op(&self, vpath: String, rel: &str, content: &Content) -> Result<(String, Op)> {
+        self.check_archive(rel, content)?;
         if let (Game::Gta5(_), Some(stored)) = (self.game, content.stored_script())
             && let Clip::Game { source, .. } = self.clip
         {
@@ -531,6 +553,7 @@ impl Paste<'_> {
                 self.apply(vec![op], Dest::Overlay, journal)?;
                 continue;
             }
+            self.check_archive(&piece.rel, content)?;
             match content {
                 Content::Disk(path) => {
                     self.check_start(&piece.rel, path)?;

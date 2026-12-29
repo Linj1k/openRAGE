@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_crypto::GtaVKeys;
 use rage_mods::overlay::{self, OPENRAGE_FOLDER};
 use rage_rpf::rpf8::Rpf8;
 use rage_rpf::vfs::{self, Node};
-use rage_rpf::{EntryId, Gta4Archive, Gta4EntryId, RawEntry, Rpf7, Rpf9};
+use rage_rpf::{EntryId, Gta4Archive, Gta4EntryId, RawEntry, Rpf7, Rpf9, RpfError};
 
 use crate::batch::Source;
+use crate::install::is_archive_name;
 
 /// Where the content of a file is.
 #[derive(Clone)]
@@ -44,6 +46,15 @@ impl Content {
         let Self::Rpf7(rpf, id) = self else { return None };
         let is_script = rpf.entry(*id).name.to_ascii_lowercase().ends_with(".ysc");
         is_script.then(|| Ok(rpf.read_raw_entry(*id)?))
+    }
+
+    /// The file as an archive of GTA V, its table read; `None` if it is something else.
+    pub(super) fn gta5_archive(&self, keys: Option<Arc<GtaVKeys>>) -> Option<Result<Rpf7, RpfError>> {
+        match self {
+            Self::Rpf7(rpf, id) => rpf.entry(*id).is_archive().then(|| rpf.open_child(*id)),
+            Self::Disk(path) => is_archive_name(&path.to_string_lossy()).then(|| Rpf7::open(path, keys)),
+            _ => None,
+        }
     }
 
     /// Whether only the hash of the file's name is known.
