@@ -344,9 +344,29 @@ pub(crate) fn cmd_gta4_replace_sounds(
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
-    let files = read_wavs(wavs)?;
-    let new = openrage_app::gta4::sounds::replace(&name, &data, &files)?;
+    let new = openrage_app::gta4::sounds::replace(&name, &data, &read_wavs(wavs)?)?;
     new.changes.iter().for_each(|c| outln!("{c}"));
+    new.notes.iter().for_each(|n| outln!("note: {n}"));
+    if let Some(out) = save {
+        fs::write(out, &new.data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
+}
+
+/// Red Dead Redemption 2: gives sounds of a container the audio of WAV files.
+pub(crate) fn cmd_rdr2_replace_sounds(
+    game_dir: &Path,
+    path: &str,
+    wavs: &[PathBuf],
+    save: Option<&Path>,
+) -> Result<()> {
+    use openrage_app::audio::replace;
+    let awc = openrage_app::audio::load(game_dir, None, path)?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let new = replace::replace_rdr2(&awc, name, &read_wavs(wavs)?, replace::WavsTo::Named(None))?;
+    new.changes.iter().for_each(|c| outln!("{}", c.describe()));
     new.notes.iter().for_each(|n| outln!("note: {n}"));
     if let Some(out) = save {
         fs::write(out, &new.data)?;
@@ -588,9 +608,6 @@ pub(crate) fn cmd_xml(
     if is_collision(path, tree) {
         return crate::cmd::rdr2_collision::cmd_collision_xml(game_dir, path, out, keys);
     }
-    if !tree && path.to_ascii_lowercase().ends_with(".ycd") {
-        return crate::cmd::rdr2::cmd_ycd_xml(game_dir, path, out);
-    }
     if let Some(kind) = model_kind(path).filter(|_| !tree) {
         return crate::cmd::rdr2_model_xml::cmd_model_xml(game_dir, path, kind, out, keys);
     }
@@ -598,7 +615,11 @@ pub(crate) fn cmd_xml(
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
-    let xml = openrage_app::metadata::load(game_dir, keys, path)?;
+    let xml = if path.to_ascii_lowercase().ends_with(".ycd") && Path::new(path).is_file() {
+        openrage_app::metadata::load_loose(Path::new(path))?
+    } else {
+        openrage_app::metadata::load(game_dir, keys, path)?
+    };
     for e in xml.errors.iter().take(20) {
         eprintln!("warning: {e}");
     }
@@ -632,10 +653,10 @@ pub(crate) fn cmd_media(
     frames: Option<&Path>,
     every: usize,
     wav: Option<&Path>,
-    swf: Option<&Path>,
+    (swf, import_swf): (Option<&Path>, Option<&Path>),
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let data = print_media_rows(game_dir, path, keys)?;
+    let data = print_media_rows(game_dir, path, keys.clone())?;
     if let Some(dir) = frames {
         write_bink_frames(&data, dir, every)?;
     }
@@ -645,6 +666,16 @@ pub(crate) fn cmd_media(
     if let Some(out) = swf {
         fs::write(out, rage_formats::media::gfx_to_swf(&data)?)?;
         outln!("Wrote {}", out.display());
+    }
+    if let Some(file) = import_swf {
+        let new = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+        let movie = rage_formats::media::swf_to_gfx(&new, &data).with_context(|| format!("{}", file.display()))?;
+        if movie == data {
+            outln!("No changes.");
+            return Ok(());
+        }
+        let name = path.rsplit('/').next().unwrap_or(path);
+        cmd_edit(game_dir, path, Op::Set(movie), &format!("Replaced {name}"), keys)?;
     }
     Ok(())
 }
@@ -896,7 +927,7 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     if let Some(form) = openrage_app::gta4::TextForm::of(path) {
-        let data = read_gta4_or_plain_file(game_dir, path, keys)?;
+        let data = read_text_source(game_dir, path, keys)?;
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
     }
@@ -908,7 +939,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     let yldb = texttable::is_rdr2_text_table(path)
         && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }

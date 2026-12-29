@@ -55,7 +55,7 @@ fn converted(rpf: &Rpf9, index: usize, vpath: &str, (file, extension): (&Path, &
         "xml" if !lower.ends_with(".xml") && own()?.trim_ascii_start().starts_with(b"<") => Some(text()?.into_bytes()),
         "swf" if lower.ends_with(".gfx") => {
             let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-            Some(rage_formats::media::swf_to_gfx(&data)?)
+            Some(rage_formats::media::swf_to_gfx(&data, &own()?)?)
         }
         extension if lower.ends_with(".#td") && PICTURES.contains(&extension) => {
             Some(with_picture(rpf, index, vpath, file)?)

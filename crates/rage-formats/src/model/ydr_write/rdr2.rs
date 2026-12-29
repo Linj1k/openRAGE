@@ -71,7 +71,7 @@ mod bones;
 mod same;
 
 use bones::{Binding, binding_of};
-pub use bones::{BoneSlots, bone_slots_rdr2_at, fixed_bones_rdr2_at};
+pub use bones::{BoneSlots, bone_slots_rdr2_at, fixed_bones_rdr2_at, with_bones_rdr2_at};
 use same::SameVertices;
 
 const SYS: u64 = Resource::ROOT;

@@ -363,6 +363,12 @@ pub fn takes_vehicle_colour(hash: u32) -> bool {
     !UNUSED.contains(&kind) && !kind.starts_with("lights") && !kind.starts_with("vehglass")
 }
 
+/// GTA IV's vehicle paint: `gta_vehicle_paint1` to `…paint3` (with other textures, not other colours).
+pub fn is_gta4_paint(hash: u32) -> bool {
+    static PAINT: OnceLock<[u32; 3]> = OnceLock::new();
+    PAINT.get_or_init(|| ["gta_vehicle_paint1", "gta_vehicle_paint2", "gta_vehicle_paint3"].map(joaat)).contains(&hash)
+}
+
 /// Shaders whose base texture keeps other data than opacity in its alpha
 /// channel (GTA IV's skin shaders), so the texture is drawn opaque. Vehicle
 /// paint is opaque too: its textures' alpha is a wear or dirt mask, and a

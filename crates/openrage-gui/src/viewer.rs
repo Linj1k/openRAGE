@@ -531,7 +531,7 @@ fn set_paint(state: &State, index: i32) {
     }
 }
 
-/// A GTA V vehicle's liveries for the livery list (empty with one or none).
+/// A vehicle's liveries for the livery list (empty with one or none).
 fn show_liveries(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
     let liveries = &model.liveries;
     let names: Vec<slint::SharedString> =

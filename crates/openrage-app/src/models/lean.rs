@@ -117,6 +117,7 @@ impl LoadedModel {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use rage_formats::drawable::param;
     use rage_formats::texture::Dimension;
 
     use super::*;

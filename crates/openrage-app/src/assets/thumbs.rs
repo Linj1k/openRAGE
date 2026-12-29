@@ -38,7 +38,7 @@ pub fn cache_root() -> Option<PathBuf> {
 
 /// How the models of a game are drawn: counted up when they look different than before. The pictures
 /// in these folders are all made on this computer, and those of an older version are made again.
-const LOOKS: [(&str, &str); 3] = [("gta4", "1"), ("gta5", "1"), ("gta6", "2")];
+const LOOKS: [(&str, &str); 3] = [("gta4", "3"), ("gta5", "1"), ("gta6", "2")];
 
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {
@@ -46,7 +46,7 @@ pub(super) fn drop_outdated(root: &Path) {
         let pictures = root.join(game);
         let mark = pictures.join("look");
         if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(look) {
-            for category in super::Category::ALL {
+            for category in Category::ALL {
                 let _ = std::fs::remove_dir_all(pictures.join(category.key()));
             }
             let _ = std::fs::write(mark, look);
@@ -203,4 +203,34 @@ pub fn encode_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     encoder.set_compression(png::Compression::High);
     encoder.write_header()?.write_image_data(rgba)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pictures_of_an_older_look_are_removed() {
+        let root = std::env::temp_dir().join(format!("openrage-thumbs-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let picture = |game, category| root.join(relative_path(game, category, "mule"));
+        let draw = |game, category| {
+            let file = picture(game, category);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"webp").unwrap();
+        };
+        for category in [Category::Vehicles, Category::Peds] {
+            draw("gta4", category);
+            draw("gta5", category);
+        }
+        drop_outdated(&root);
+        assert!(!picture("gta4", Category::Vehicles).exists());
+        assert!(picture("gta4", Category::Peds).exists());
+        assert!(picture("gta5", Category::Vehicles).exists());
+        // Those made since stay.
+        draw("gta4", Category::Vehicles);
+        drop_outdated(&root);
+        assert!(picture("gta4", Category::Vehicles).exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

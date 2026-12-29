@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::models::LoadedModel;
 use crate::render::{Image, Materials};
 use rage_formats::drawable::{MaskDecal, Mesh, Shader, param};
 use std::sync::Arc;
