@@ -92,6 +92,16 @@ pub enum Kind {
     FrameFilters,
 }
 
+/// The name of an XML's root element. The rest of the XML, which can be long, is not looked at.
+pub fn root_element(xml: &str) -> Option<&str> {
+    let mut rest = xml.trim_start_matches('\u{FEFF}').trim_start();
+    while rest.starts_with("<?") || rest.starts_with("<!--") {
+        let end = if rest.starts_with("<?") { "?>" } else { "-->" };
+        rest = rest.split_once(end)?.1.trim_start();
+    }
+    rest.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next()
+}
+
 /// Calls a function for the [`Form`] of a [`Kind`].
 macro_rules! with_form {
     ($kind:expr, $function:ident($($argument:expr),*)) => {
@@ -123,13 +133,7 @@ impl Kind {
 
     /// The kind an XML is of, by its root element.
     pub fn of_xml(xml: &str) -> Option<Self> {
-        // Metadata can be long: only what comes before the root element is looked at.
-        let mut rest = xml.trim_start_matches('\u{FEFF}').trim_start();
-        while rest.starts_with("<?") || rest.starts_with("<!--") {
-            let end = if rest.starts_with("<?") { "?>" } else { "-->" };
-            rest = rest.split_once(end)?.1.trim_start();
-        }
-        let name = rest.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next()?;
+        let name = root_element(xml)?;
         Self::ALL.into_iter().find(|k| k.element() == name)
     }
 

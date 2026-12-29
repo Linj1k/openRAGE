@@ -2,7 +2,9 @@
 //! (`RSC8`).
 
 use anyhow::{Context, Result, bail};
+use rage_core::bytes::LeRead;
 use rage_formats::forms::{Kind, Layout};
+use rage_formats::ynv;
 use rage_resource::Resource;
 use rage_resource::builder::Builder;
 use rage_rpf::rpf8::parse_resource_file;
@@ -25,6 +27,20 @@ pub fn from_xml(kind: Kind, original: &[u8], xml: &str) -> Result<Option<Vec<u8>
     let Some(new) = kind.from_xml(&res, xml)? else { return Ok(None) };
     let file = write(new, original, &res)?;
     if kind.from_xml(&resource(&file)?, xml)?.is_some() {
+        bail!("the written file does not read back as written");
+    }
+    Ok(Some(file))
+}
+
+/// The navigation mesh `original` with the values of `xml`; `None` if they are the same.
+pub fn nav_mesh_from_xml(original: &[u8], xml: &str) -> Result<Option<Vec<u8>>> {
+    let res = resource(original)?;
+    if let (true, Some(flags)) = (is_gta5(original), original.u32_at(8).zip(original.u32_at(12))) {
+        return Ok(ynv::from_xml(&res, flags, xml)?);
+    }
+    let Some(new) = ynv::edited(&res, xml)? else { return Ok(None) };
+    let file = crate::rdr2::textures::with_pages(original, &new);
+    if resource(&file)?.system != new.system {
         bail!("the written file does not read back as written");
     }
     Ok(Some(file))

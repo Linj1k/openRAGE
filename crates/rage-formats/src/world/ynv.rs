@@ -1,4 +1,5 @@
-//! Navigation meshes of GTA V (`.ynv`, `CNavMesh`, one file per area of the map) as XML, and back.
+//! Navigation meshes of GTA V and Red Dead Redemption 2 (`.ynv`, `CNavMesh`, one file per area of the map) as XML,
+//! and back.
 //!
 //! Root (368 bytes): flags `0x10`, size of the box `0x60`, vertices `0x70`, corners `0x80`, edges `0x88` (both
 //! `0x90` many), areas its polygons lead to `0x94` (count, then 32 numbers), polygons `0x118`, tree of sectors
@@ -32,7 +33,7 @@ use crate::xml::Writer;
 
 mod edit;
 
-pub use edit::{check, from_xml};
+pub use edit::{check, edited, from_xml};
 
 const ROOT: u64 = Resource::ROOT;
 const ROOT_SIZE: usize = 368;

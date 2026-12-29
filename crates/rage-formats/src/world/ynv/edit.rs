@@ -243,20 +243,28 @@ fn patched(res: &Resource, mesh: &Mesh, xml: &str) -> Result<Vec<u8>, ResourceEr
     Ok(patch.data)
 }
 
-/// The file `res` (page flags `flags`) with the values of `xml`; `None` when they are the same.
-pub fn from_xml(res: &Resource, flags: (u32, u32), xml: &str) -> Result<Option<Vec<u8>>, ResourceError> {
+/// `res` with the values of `xml`; `None` when they are the same. Every list stays where it is.
+pub fn edited(res: &Resource, xml: &str) -> Result<Option<Resource>, ResourceError> {
     let mesh = Mesh::read(res)?;
     let system = patched(res, &mesh, xml)?;
     if system == res.system {
         return Ok(None);
     }
     let new = Resource { version: res.version, system, graphics: res.graphics.clone() };
-    let file = repack(&new, flags.0, flags.1)?;
-    let back = Resource::from_rsc7(&file)?;
     // Its own XML must change nothing in what was written.
-    let same = patched(&back, &Mesh::read(&back)?, &Mesh::read(&back)?.to_xml(&back)?)? == new.system;
-    if back.system != new.system || !same {
+    let back = Mesh::read(&new)?;
+    if patched(&new, &back, &back.to_xml(&new)?)? != new.system {
         return Err(bad("the changed mesh does not read back as written"));
+    }
+    Ok(Some(new))
+}
+
+/// The file of GTA V `res` (page flags `flags`) with the values of `xml`; `None` when they are the same.
+pub fn from_xml(res: &Resource, flags: (u32, u32), xml: &str) -> Result<Option<Vec<u8>>, ResourceError> {
+    let Some(new) = edited(res, xml)? else { return Ok(None) };
+    let file = repack(&new, flags.0, flags.1)?;
+    if Resource::from_rsc7(&file)?.system != new.system {
+        return Err(bad("the changed file does not read back as written"));
     }
     Ok(Some(file))
 }

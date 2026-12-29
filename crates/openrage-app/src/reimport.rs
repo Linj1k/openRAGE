@@ -40,7 +40,7 @@ fn back_of(vpath: &str, name: &str) -> Option<Back> {
     }
     match TextForm::of(vpath).filter(|f| f.is_xml()) {
         Some(form) => Some(Back::Text(form)),
-        None if has_extension(vpath, "ycd") => Some(Back::Clips),
+        None if has_extension(vpath, "ycd") || has_extension(vpath, "yad") => Some(Back::Clips),
         None => crate::metadata::is_metadata(vpath).then_some(Back::Metadata),
     }
 }
@@ -141,6 +141,8 @@ mod tests {
         assert_eq!(back_of("a.rpf/a.ywr", "a.ywr.xml"), Some(Back::Text(TextForm::Resource(Kind::Waypoints))));
         assert_eq!(back_of("a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
+        assert_eq!(back_of("a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
+        assert_eq!(back_of("a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {
             assert_eq!(back_of(vpath, name), None, "{vpath} {name}");
         }
