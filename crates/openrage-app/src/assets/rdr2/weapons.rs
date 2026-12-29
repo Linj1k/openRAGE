@@ -141,7 +141,7 @@ fn asset(
         category: Category::Weapons,
         title: texts.get(&weapon).cloned().unwrap_or_else(|| name.clone()),
         class: group.map_or_else(|| group_of(&model_path), |g| enum_label(g, GROUP)),
-        info: value(&fields, "DamageType").map(|d| enum_label(d, "")).filter(|d| d != "none").unwrap_or_default(),
+        info: value(&fields, "DamageType").and_then(damage).unwrap_or_default(),
         ids: file_rows(Some(&model_path), &meta_path),
         stats: stats(&fields),
         extra: components
@@ -157,9 +157,25 @@ fn asset(
     })
 }
 
+/// The kind of damage as a label; none for one only its hash is known of (what is thrown or shot with a bow).
+fn damage(kind: &str) -> Option<String> {
+    (!kind.starts_with("hash_")).then(|| enum_label(kind, "")).filter(|label| label != "none")
+}
+
 /// The group of a weapon without a definition by its model: `w_revolver_zz01` → `revolver`.
 fn group_of(model: &str) -> String {
     let file = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
     let word = file.strip_prefix("w_").and_then(|rest| rest.split('_').next()).unwrap_or_default().to_owned();
     if GROUPS.iter().any(|group| enum_label(group, GROUP) == word) { word } else { "other".to_owned() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kind_of_damage_without_a_name_is_not_shown() {
+        assert_eq!(damage("BULLET").as_deref(), Some("bullet"));
+        assert_eq!((damage("hash_00C0FFE1"), damage("NONE")), (None, None));
+    }
 }
