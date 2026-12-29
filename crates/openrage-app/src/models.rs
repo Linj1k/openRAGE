@@ -114,8 +114,6 @@ pub struct MaterialSlot {
     pub surface: Option<Surface>,
     /// What a surface of a GTA V vehicle takes its colour from.
     pub layer: Option<PaintLayer>,
-    /// The strongest [`rage_formats::drawable::Shader::sheen`] of its shaders.
-    pub sheen: f32,
 }
 
 /// Names what a material takes the colour `layer` for, where its own label says something else.
@@ -455,7 +453,6 @@ impl LoadedModel {
                 let index = match materials.iter().position(same) {
                     Some(i) => {
                         materials[i].textured |= textured;
-                        materials[i].sheen = materials[i].sheen.max(shader.sheen);
                         i
                     }
                     None => {
@@ -475,7 +472,6 @@ impl LoadedModel {
                                 || crate::gta6::vehicles::is_unseen(shader.name_hash),
                             surface,
                             layer: shader.paint,
-                            sheen: shader.sheen,
                         });
                         materials.len() - 1
                     }

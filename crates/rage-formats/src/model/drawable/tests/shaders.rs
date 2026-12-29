@@ -138,24 +138,74 @@ fn a_vehicle_shader_names_the_colour_it_takes_or_has_its_own() {
     }
 }
 
+/// How a shader of Legacy shines that has these numbers (and a picture of its shine, if `mapped`).
+fn shine(name: &str, mapped: bool, numbers: &[(u32, [f32; 3])]) -> Shine {
+    let mut m = Mem::new();
+    let mut params: Vec<(u8, Option<u64>, u32)> = Vec::new();
+    if mapped {
+        params.push((0, Some(texture(&mut m, "shine")), param::SPEC_SAMPLER));
+    }
+    for (hash, value) in numbers {
+        let at = m.alloc(16);
+        m.f32s(at, value);
+        params.push((1, Some(at), *hash));
+    }
+    let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &params);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0).shine.unwrap()
+}
+
 #[test]
-fn a_weapon_shader_says_how_its_metal_shines() {
-    let shader = |name: &str, hash| {
-        let mut m = Mem::new();
-        let numbers = m.alloc(16);
-        m.f32s(numbers, &[4.0, 0.0, 0.0]);
-        let fresnel = m.alloc(16);
-        m.f32s(fresnel, &[0.5, 0.0, 0.0]);
-        let params = [(1, Some(numbers), hash), (1, Some(fresnel), param::SPECULAR_FRESNEL)];
-        let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &params);
-        let g = group(&mut m, &[s]);
-        m.ptr(SYS + 0x10, g);
-        parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0).sheen
-    };
-    let weapon = "weapon_normal_spec_palette";
-    assert_eq!(shader(weapon, param::SPECULAR2_INTENSITY), 2.0);
-    assert_eq!(shader(weapon, param::MAT_DIFFUSE_COLOR), 0.0);
-    assert_eq!(shader("normal_spec", param::SPECULAR2_INTENSITY), 0.0, "not a weapon's");
+fn each_kind_of_shader_reads_its_picture_of_the_shine_in_its_own_way() {
+    let numbers = [
+        (param::SPECULAR_INTENSITY, [0.5, 0.0, 0.0]),
+        (param::SPECULAR_FALLOFF, [50.0, 0.0, 0.0]),
+        (param::SPECULAR_FRESNEL, [0.75, 0.0, 0.0]),
+    ];
+    // A ped's blue marks what it is made of, and its green is the gloss: neither makes it shine.
+    let ped = shine("ped", true, &numbers);
+    let expected =
+        Shine { mapped: true, strength: [0.5, 0.0, 0.0], gloss: Gloss::Green(50.0), fresnel: Some(0.75), sheen: 0.0 };
+    assert_eq!(ped, expected);
+    let masked = [&numbers[..], &[(param::SPECULAR_MASK, [0.0, 1.0, 0.5])]].concat();
+    let prop = shine("normal_spec", true, &masked);
+    assert_eq!(prop, Shine { strength: [0.0, 0.5, 0.25], gloss: Gloss::Alpha(50.0), ..expected });
+    let mesh = shine("vehicle_mesh", true, &numbers);
+    assert_eq!((mesh.gloss, mesh.fresnel), (Gloss::Green(460.0), None), "its own numbers");
+    // Without a picture alike everywhere, if the shader has numbers for it.
+    let even = shine("default_spec", false, &numbers);
+    assert_eq!(even, Shine { mapped: false, gloss: Gloss::Alpha(50.0), ..expected });
+    assert_eq!(shine("default", false, &[]), Shine::DULL);
+    for dull in ["ped_default", "ped_default_mp", "vehicle_interior2"] {
+        assert_eq!(shine(dull, true, &masked), Shine::DULL, "{dull}");
+    }
+}
+
+#[test]
+fn enhanced_says_with_other_names_how_it_shines() {
+    let mut m = Mem::new();
+    let picture = texture(&mut m, "shine");
+    // Numbers of four bytes at 0 and 4 of the first buffer.
+    let number = |at: u32| 3 | at << 8 | 4 << 20;
+    let params = [(param::SPECULAR_TEX, 0), (param::SPECULAR_COLOR, number(0)), (param::SPECULAR_EXPONENT, number(4))];
+    let s = sga_shader(&mut m, rage_core::hash::joaat("ped"), &[picture], 1, &params);
+    let (buffers, values) = (m.alloc(8), m.alloc(16));
+    m.f32s(values, &[0.25, 60.0]);
+    m.ptr(buffers, values);
+    m.ptr(s + 8, buffers);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    let shine = parse_ydr(&m.res(159)).unwrap().shaders.remove(0).shine.unwrap();
+    assert_eq!((shine.mapped, shine.strength, shine.gloss), (true, [0.25, 0.0, 0.0], Gloss::Green(60.0)));
+}
+
+#[test]
+fn only_a_weapon_has_the_second_highlight() {
+    let numbers = [(param::SPECULAR2_INTENSITY, [4.0, 0.0, 0.0]), (param::SPECULAR_FRESNEL, [0.5, 0.0, 0.0])];
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers).sheen, 2.0);
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers[1..]).sheen, 0.0);
+    assert_eq!(shine("normal_spec", true, &numbers).sheen, 0.0);
 }
 
 #[test]

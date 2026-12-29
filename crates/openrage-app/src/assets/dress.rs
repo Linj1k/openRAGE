@@ -29,8 +29,8 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Resu
                 }
             }
         }
+        model.add_dictionaries(older_textures(game_dir, keys.clone(), asset));
         if asset.category != Category::Vehicles {
-            model.add_dictionaries(older_textures(game_dir, keys.clone(), asset));
             crate::world::add_archetype_textures(game_dir, keys.clone(), path, &mut model);
             super::tint::tint_props(&mut model);
         }

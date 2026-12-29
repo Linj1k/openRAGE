@@ -32,9 +32,11 @@ use crate::math::{self, Mat4};
 use crate::ytd::{self, TextureDictionary};
 
 mod rdr2_fragment;
+mod shine;
 
 pub(crate) use rdr2_fragment::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 pub use rdr2_fragment::{fragment_skeleton_rdr2, parse_fragment_rdr2};
+pub use shine::{Gloss, Shine};
 
 /// Resource versions of drawable resources.
 pub const VERSION_YDR_LEGACY: u32 = 165;
@@ -201,7 +203,17 @@ pub mod param {
     /// `SpecularFresnel` of Legacy, `Fresnel` in Enhanced: a number.
     pub const SPECULAR_FRESNEL: u32 = 0x27b9_b2fa;
     pub const FRESNEL: u32 = 0xb5fe_3acb;
-    /// `Specular2ColorIntensity` (see [`super::Shader::sheen`]): a number.
+    /// `specularIntensityMult`, `SpecularColor` in Enhanced: how strongly a material shines (see [`super::Shine`]).
+    pub const SPECULAR_INTENSITY: u32 = 0xf418_334f;
+    pub const SPECULAR_COLOR: u32 = 0xa98e_2243;
+    /// `specularFalloffMult`, and Enhanced's parameter of the same numbers, whose name is not known:
+    /// how narrow its highlight is.
+    pub const SPECULAR_FALLOFF: u32 = 0x8774_4680;
+    pub const SPECULAR_EXPONENT: u32 = 0xa1f6_0489;
+    /// `specMapIntMask`, `SpecularMapIntensityMask` in Enhanced: how much each channel of its picture counts.
+    pub const SPECULAR_MASK: u32 = 0xff11_711d;
+    pub const SPECULAR_MASK_ENHANCED: u32 = 0x92db_11fb;
+    /// `Specular2ColorIntensity` (see [`super::Shine::sheen`]): a number.
     pub const SPECULAR2_INTENSITY: u32 = 0xea35_26e6;
 
     /// `TextureSampler`: the base colour (GTA IV).
@@ -347,8 +359,8 @@ pub struct Shader {
     pub decal: Option<MaskDecal>,
     /// GTA V's vehicles: what the shader's picture is multiplied with.
     pub paint: Option<PaintLayer>,
-    /// GTA V's weapons: how strong the second, wide highlight of their metal is; 0 for none.
-    pub sheen: f32,
+    /// GTA V: how it shines; `None` for other games, whose picture alone says it.
+    pub shine: Option<Shine>,
     /// GTA V: how the file has it drawn; `None` where that is not read.
     pub bucket: Option<Bucket>,
     /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
@@ -1392,8 +1404,8 @@ fn read_legacy_shader(res: &Resource, s: u64) -> Result<(u32, TextureRefs), Reso
     Ok((name_hash, refs))
 }
 
-/// Three numbers of the Legacy shader at `s`: its parameter `name` (laid out as in [`read_legacy_shader`]).
-fn legacy_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
+/// `N` numbers (at most four) of the Legacy shader at `s`: its parameter `name` (laid out as in [`read_legacy_shader`]).
+fn legacy_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
     let params = res.u64(s)?;
     let count = res.u8(s + 0x10)? as u64;
     let sizes = (0..count).map(|p| res.u8(params + p * 16).map(u64::from)).collect::<Result<Vec<u64>, _>>()?;
@@ -1445,7 +1457,7 @@ fn read_mask_decal(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> O
     }
     match crate::shaders::name(name_hash)? {
         "decal_dirt" => {
-            let read = if layout_gen.sga() { sga_vector } else { legacy_vector };
+            let read = if layout_gen.sga() { sga_vector } else { legacy_numbers };
             // Without the parameter: red, as nearly all have it.
             let mask = read(res, s, param::DIRT_DECAL_MASK).ok().flatten().unwrap_or([1.0, 0.0, 0.0]);
             Some(MaskDecal::Dirt(mask.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 })))
@@ -1461,30 +1473,17 @@ fn read_paint(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> Option
     if !crate::shaders::takes_vehicle_colour(name_hash) {
         return None;
     }
-    let value = match layout_gen {
-        Gen::Legacy => legacy_vector(res, s, param::MAT_DIFFUSE_COLOR),
-        Gen::Enhanced => sga_vector(res, s, param::DIFFUSE_COLOR),
-        Gen::Rdr2 => return None,
-    };
-    PaintLayer::of(value.ok()??)
+    PaintLayer::of(numbers(res, s, (param::MAT_DIFFUSE_COLOR, param::DIFFUSE_COLOR), layout_gen)?)
 }
 
-/// How strong the second highlight of the shader at `s` is, if it is one of GTA V's weapons.
-fn read_sheen(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> f32 {
-    if !crate::shaders::name(name_hash).is_some_and(|n| n.starts_with("weapon_")) {
-        return 0.0;
-    }
-    let number = |legacy, enhanced| {
-        let value = match layout_gen {
-            Gen::Legacy => legacy_vector(res, s, legacy).map(|v| v.map(|[x, ..]| x)),
-            Gen::Enhanced => sga_numbers(res, s, enhanced).map(|v| v.map(|[x]| x)),
-            Gen::Rdr2 => return None,
-        };
-        value.ok().flatten().filter(|v| v.is_finite() && *v >= 0.0)
+/// Numbers of GTA V's shader at `s`: the parameter that `names` gives for Legacy and for Enhanced.
+fn numbers<const N: usize>(res: &Resource, s: u64, names: (u32, u32), layout_gen: Gen) -> Option<[f32; N]> {
+    let value = match layout_gen {
+        Gen::Legacy => legacy_numbers(res, s, names.0),
+        Gen::Enhanced => sga_numbers(res, s, names.1),
+        Gen::Rdr2 => return None,
     };
-    // The game multiplies the two.
-    let strength = number(param::SPECULAR2_INTENSITY, param::SPECULAR2_INTENSITY).unwrap_or(0.0);
-    strength * number(param::SPECULAR_FRESNEL, param::FRESNEL).unwrap_or(1.0)
+    value.ok()?.filter(|v| v.iter().all(|v| v.is_finite()))
 }
 
 /// The pass of the shader at `s` (GTA V).
@@ -1503,7 +1502,6 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
         name_hash,
         decal: read_mask_decal(res, s, name_hash, layout_gen),
         paint: read_paint(res, s, name_hash, layout_gen),
-        sheen: read_sheen(res, s, name_hash, layout_gen),
         bucket: read_bucket(res, s, layout_gen),
         ..Default::default()
     };
@@ -1512,6 +1510,8 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
             shader.add_sampler(hash, name);
         }
     }
+    let mapped = shader.specular_texture().is_some();
+    shader.shine = shine::read(res, s, crate::shaders::name(name_hash).unwrap_or(""), mapped, layout_gen);
     shader.lay_ground();
     shader.lay_terrain();
     shader.lay_displacement(layout_gen);

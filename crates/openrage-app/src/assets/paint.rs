@@ -116,8 +116,6 @@ pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Pai
 pub struct Kinds {
     pub paint: f32,
     pub glass: f32,
-    /// The metal of weapons; how strong its sheen is ([`crate::models::MaterialSlot::sheen`], below 10) is added.
-    pub metal: f32,
 }
 
 /// A linear value (0 to 1) as the byte screens and pictures have.
@@ -205,8 +203,6 @@ pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: 
                 || name.trim_start_matches("gta_").starts_with("vehicle_vehglass")
             {
                 Some(k.glass)
-            } else if slot.sheen > 0.0 {
-                Some(k.metal + slot.sheen.min(9.9))
             } else {
                 None
             }

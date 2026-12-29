@@ -217,7 +217,7 @@ fn the_vehicle_gets_its_paint() {
     f.palette = parse_palette(CARCOLS);
     f.variations = parse_variations(VARIATIONS);
     assert_eq!(f.vehicles()[0].paint.map(|p| p.primary), Some([0xC0, 0x0E, 0x1A]));
-    let _ = Kinds { paint: 5.0, glass: 6.0, metal: 10.0 };
+    let _ = Kinds { paint: 5.0, glass: 6.0 };
 }
 
 #[test]
@@ -274,18 +274,6 @@ fn a_vehicle_shader_takes_the_colour_its_file_names_whatever_it_is_called() {
         labels[..5],
         ["Primary paint", "Secondary paint", "Door shuts (primary)", "Tyres (wheels)", "Interior (trim)"]
     );
-}
-
-#[test]
-fn the_metal_of_a_weapon_shines_as_its_shader_says() {
-    use crate::models::LoadedModel;
-    use rage_formats::drawable::{Drawable, Shader};
-    let shaders = [0.0, 1.0, 4.5].map(|sheen| Shader { name_hash: sheen as u32, sheen, ..Shader::default() });
-    let model =
-        LoadedModel::from_drawables(vec![("w".into(), Drawable { shaders: shaders.into(), ..Drawable::default() })]);
-    let mut look = model.default_look();
-    super::paint::apply(&model, &mut look, None, Some(Kinds { paint: 5.0, glass: 6.0, metal: 10.0 }));
-    assert_eq!([0, 1, 2].map(|m: usize| look.materials[m].tint[3]), [1.0, 11.0, 14.5]);
 }
 
 #[test]

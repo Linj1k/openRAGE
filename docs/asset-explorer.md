@@ -109,6 +109,9 @@ Grundspiel.
 - **Waffen:** Ein Alpha von 32 bis 160 wählt die Spalte der Palette, sonst gilt das Bild selbst (`assets/tint.rs`). Dazu
   kommt ein zweiter, breiter Glanz auf dem Metall; im Bild ist seine Stärke nach Augenmaß
   begrenzt (`gpu.rs`), sonst bleichen bunte Waffen aus.
+- **Glanz:** Jede Art von Shader liest das Glanzbild anders und rechnet eigene Zahlen hinein (`drawable::Shine`). Bei
+  Peds und Waffen ist Rot die Stärke, Grün die Schärfe und Blau nur eine Kennung des Materials; bei Props wählt
+  `specMapIntMask` die Kanäle, und Alpha ist die Schärfe. `gpu.rs` rechnet damit wie die Shader des Spiels.
 - **Peds:** Der Ordner eines Patches enthält nur geänderte Körperteile; der Rest kommt aus der Version davor.
 
 ### Kategorien in GTA VI
