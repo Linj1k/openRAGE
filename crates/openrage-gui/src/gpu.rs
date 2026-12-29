@@ -554,12 +554,20 @@ fn outdoor_gloss(i: VsOut, normal: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) 
     var mirror = min(fresnel * strength * 0.6, 0.85);
     if (has_finish() && i.kind < 4.5) {
         let f = finish(shine);
-        spec = min(highlight(f, n, v, sun), 4.0);
         mirror = min(f.strength * mirrored(f, dot(n, v)) * mix(0.32, 1.0, clearness(f)), 0.85);
+        // Added up in linear light, and no brighter than the sun on something white: there is no
+        // exposure here that would hold back a glint of the moon on a wall.
+        spec = min(highlight(f, n, v, sun), 1.0);
+        let around = mix(lit, outdoor_sky(n, v), mirror);
+        return sqrt(around * around + globals.sun_colour.rgb * globals.sun_colour.rgb * spec);
     }
+    return mix(lit, outdoor_sky(n, v), mirror) + globals.sun_colour.rgb * spec;
+}
+
+// The sky a surface mirrors.
+fn outdoor_sky(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     let r = reflect(-v, n);
-    let sky = sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
-    return mix(lit, sky, mirror) + globals.sun_colour.rgb * spec;
+    return sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
 }
 
 // The viewer's other ways of showing a model (`Shading`): the colour alone,
