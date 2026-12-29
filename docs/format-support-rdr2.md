@@ -30,7 +30,7 @@ files. That is not repeated in the table.
 | Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; not add or remove (GUI; CLI `textures --set`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set` | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
-| Expressions `.yed` | yes, as XML: CLI (`text`, `xml`); five files with steps nobody can size are refused | yes: constants, springs, weights (CLI `xml --set`); steps and tracks stay | XML (CLI) | no |
+| Expressions `.yed` | yes, as XML: CLI (`text`, `xml`); six files with steps whose size is unknown are refused | yes: constants, springs, weights (CLI `xml --set`); steps and tracks stay | XML (CLI) | no |
 | Animation dictionaries `.yad` | yes, the same XML as `.ycd` | new frames: CLI `xml --set` | XML (CLI) | no |
 | Animation scenes `.yas`, `.ych` | yes, as XML | yes: CLI `xml --set` | XML (CLI) | no |
 | Frame filters `.yfd`, pose matchers `.ypmd` | yes, as XML: CLI (`text`, `xml`) | yes: CLI `xml --set`; tracks and samples added and removed; points of a pose stay, as their hash is not known | XML (CLI) | no |
