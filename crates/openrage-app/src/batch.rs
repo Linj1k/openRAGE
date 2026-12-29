@@ -49,7 +49,7 @@ pub struct Conversions {
     pub models_obj: bool,
     /// Audio containers (`.awc`) become WAV files.
     pub audio_wav: bool,
-    /// GTA V models and texture dictionaries become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
+    /// Models and texture dictionaries of GTA V and GTA IV become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
     /// `.otd`). Not part of `all`: it is the other form of the same files.
     pub openformats: bool,
 }
@@ -98,7 +98,7 @@ impl Kind {
     }
 }
 
-/// Whether a GTA V file has an openFormats counterpart, by its name: models, texture dictionaries and audio
+/// Whether a file of GTA V or GTA IV has an openFormats counterpart, by its name: models, texture dictionaries and audio
 /// containers.
 pub fn has_openformats(name: &str) -> bool {
     crate::openformats::Kind::of_game_file(name).is_some() || crate::audio::is_audio(name)

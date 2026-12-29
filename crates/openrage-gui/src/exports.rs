@@ -129,7 +129,7 @@ fn has_clip_xml(item: &Item) -> bool {
         && matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced" | "RDR2")
 }
 
-/// A GTA V model, texture dictionary or audio container, which OpenIV's openFormats describe.
+/// A model or texture dictionary of GTA V or GTA IV, or an audio container, which OpenIV's openFormats describe.
 fn has_openformats(listing: &Listing, item: &Item) -> bool {
     let of_kind = || openrage_app::openformats::Kind::of_game_file(&item.name).is_some();
     takes_openformats() && ((item.kind == ItemKind::Resource && of_kind()) || is_gta5_audio(listing, item))

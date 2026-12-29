@@ -665,9 +665,10 @@ pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
 }
 
-/// Whether the open game's files can be openFormats: other games have models and textures of the same names.
+/// Whether the open game's files (GTA IV's and GTA V's) can be openFormats: other games have models and textures of
+/// the same names.
 pub(crate) fn takes_openformats() -> bool {
-    !matches!(game_label().as_str(), "GTA IV" | "RDR2" | "GTA VI")
+    !matches!(game_label().as_str(), "RDR2" | "GTA VI")
 }
 
 /// Fills the info panel header and metadata table.

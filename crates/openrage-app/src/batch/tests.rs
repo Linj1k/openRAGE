@@ -139,7 +139,7 @@ fn conversion_names_are_parsed() {
         (Some(Conversion::OpenFormats), Some(Conversion::OpenFormats))
     );
     assert_eq!(of.for_file("boar_near.awc"), Some(Conversion::OpenFormats));
-    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (None, None), "GTA V's files only");
+    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (Some(Conversion::OpenFormats), None));
     assert_eq!(Conversions::parse("all").expect("all").for_file("adder.yft"), Some(Conversion::Glb));
     let wav = Conversions::parse("wav").expect("wav");
     assert_eq!((wav.for_file("boar_near.AWC"), wav.for_file("a.ytd")), (Some(Conversion::Wav), None));

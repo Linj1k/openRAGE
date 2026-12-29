@@ -36,10 +36,10 @@ the history. The game's own archives are never written this way.
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS | – | look: window, `model`; textures: window; meshes: window, `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS | ✅ also empty | window, `textures`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | window, `textures`, `import-openformats`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut`, `.tune`, `.sps`, `.dcl`, `.cmb`, `.ped`, `.zon` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
@@ -110,6 +110,35 @@ hidden at first).
 
 Not changed: skeletons, collisions (unless given, see below) and how a
 fragment breaks.
+
+## openFormats
+
+```
+openrage export-openformats pc/data/maps/props/roadside/lamps.img/lamp.wdr --out lamp
+openrage import-openformats pc/data/maps/props/roadside/lamps.img/lamp.wdr lamp/lamp.odr --mods
+```
+
+`.wdr` ↔ `.odr`, `.wft` ↔ `.oft`, `.wdd` ↔ `.odd`, `.wtd` ↔ `.otd`, laid out as
+OpenIV writes them. `.odr` and `.oft` of props were compared with published
+exports; of `.odd`, `.otd` and skinned meshes none was found, their layout is
+from one public description. In the window it is "Export to openFormats…" in the
+export menu and "Import openFormats…".
+
+Taken over from the files: meshes and detail levels with their distances,
+the numbers of the shaders, embedded textures. Files that were not changed
+give no new file, and numbers the text rounded keep the game's exact value.
+
+Kept from the game file, with a note when the files differ: skeleton, lights,
+collision and the physics of a fragment. The files hold one vertex colour, up
+to six texture coordinates (two on skinned meshes); a second colour is taken
+from the nearest vertex of the original. Models, shaders and drawables the
+game file does not have cannot be added.
+
+Measured (`openrage verify --models --openformats`): all 33,111 models and
+texture dictionaries go to text and read back as the game has them. 26,632
+models were written anew from the text and are the same again (shaders,
+vertices, triangles, bones); the other 79 have normals or texture coordinates
+that are not numbers and are refused.
 
 ## Replacing a collision
 
