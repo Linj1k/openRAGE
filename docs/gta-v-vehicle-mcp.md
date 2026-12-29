@@ -25,7 +25,7 @@ To include loose shared textures from your GTA V installation, add `--game-root`
 codex mcp add openrage -- (Resolve-Path .\target\release\openrage-mcp.exe).Path --root 'D:\GTA V Mods' --game-root 'D:\Grand Theft Auto V'
 ```
 
-OpenRAGE searches next to the model first, including its directory inside an open RPF. It then checks next to the outer archive or loose model and at the mod root. These locations can supply the model's YTD, its `+hi` variant, `vehshare.ytd`, and `vehicles_race_generic.ytd`. The optional GTA V root is a final fallback for loose copies of the two shared dictionaries. Sources from the game root appear as `game:vehshare.ytd` or `game:vehicles_race_generic.ytd` and can be opened in the texture preview. The lookup does not read the game's protected archives.
+OpenRAGE searches next to the model first, including its directory inside an open RPF. It then checks next to the outer archive or loose model and at the mod root. These locations can supply the model's YTD, its `+hi` variant, `vehshare.ytd`, and `vehicles_race_generic.ytd`. The optional GTA V root is a final fallback for loose copies of the two shared dictionaries. Sources from the game root appear as `game:vehshare.ytd` or `game:vehicles_race_generic.ytd` and can be opened in the texture preview. The lookup does not read the game's protected archives. Put a project-specific `openrage-shared.ytd` beside the model, next to its outer archive, or at the mod root to supply additional local maps. Original dictionaries take precedence.
 
 ## Tools
 
@@ -90,7 +90,7 @@ When a plate texture or its normal map is missing, the renderer uses an original
 ### Simulated vehicle states
 
 - `headlights: true` brightens compatible emissive materials at the front. `brake_lights: true` brightens red emissive areas at the rear. `light_intensity` sets their brightness (0-12, default 1.65). `light_bloom` controls the halo from visible lamps (0-3, default 0.45).
-- `speed_kmh` (0-500) and `rpm` (0-12000) set the digital readouts on supported `script_rt_dials_race` geometry. Set `dashboard_mph: true` when the instrument panel is labeled MPH.
+- `speed_kmh` (0-500) and `rpm` (0-12000) set the digital readouts on supported `script_rt_dials_race` and `script_rt_dials_cavalcade` geometry. Set `dashboard_mph: true` when the instrument panel is labeled MPH.
 - Set `view: "dashboard"` to frame the dashboard from the driver's seat. Adjust its framing with `zoom` and `fov`.
 
 For example, use `{"view":"dashboard","speed_kmh":128,"rpm":4650,"dashboard_mph":true}` for the Audi RS6 instrument cluster. The preview draws its own readouts on the model's digital panels. Analog gauges, the original game scripts and light beams cast onto the surroundings are outside this preview.

@@ -12,29 +12,39 @@ use rage_formats::{
     ytd::{Layout, TextureDictionary},
 };
 
-pub const TEXTURE: &str = "script_rt_dials_race";
+const TARGETS: &[&str] = &["script_rt_dials_race", "script_rt_dials_cavalcade"];
+
+pub fn target(name: &str) -> Option<&'static str> {
+    TARGETS.iter().copied().find(|target| name.eq_ignore_ascii_case(target))
+}
 const WIDTH: usize = 512;
 const HEIGHT: usize = 256;
 
 /// The visible dial surfaces used by the dashboard camera.
 pub struct Display {
     center: [f32; 3],
+    pub texture: &'static str,
 }
 
 impl Display {
     pub fn find(model: &LoadedModel, visible: &[bool]) -> Option<Self> {
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
+        let mut selected = None;
         for (part, drawable) in model.shown(visible) {
             for mesh in &drawable.meshes {
-                let matches_texture = drawable
+                let Some(texture) = drawable
                     .shaders
                     .get(usize::from(mesh.shader))
                     .and_then(|shader| shader.base_texture())
-                    .is_some_and(|texture| texture.eq_ignore_ascii_case(TEXTURE));
-                if !matches_texture || mesh.uvs.len() != mesh.positions.len() {
+                    .and_then(target)
+                else {
+                    continue;
+                };
+                if mesh.uvs.len() != mesh.positions.len() || selected.is_some_and(|selected| selected != texture) {
                     continue;
                 }
+                selected = Some(texture);
                 for &position in &mesh.positions {
                     let p = math::transform_point(&part.transform, position);
                     for i in 0..3 {
@@ -48,7 +58,7 @@ impl Display {
         if !center.iter().all(|coordinate| coordinate.is_finite()) {
             return None;
         }
-        Some(Self { center })
+        Some(Self { center, texture: selected? })
     }
 
     pub fn camera(&self, zoom: f32, fov: f32) -> Camera {
@@ -70,7 +80,7 @@ impl Display {
                     .shaders
                     .get(usize::from(mesh.shader))
                     .and_then(|shader| shader.base_texture())
-                    .is_some_and(|texture| texture.eq_ignore_ascii_case(TEXTURE))
+                    .is_some_and(|texture| texture.eq_ignore_ascii_case(self.texture))
                 {
                     mapped |= map_display(mesh);
                 }
@@ -91,7 +101,7 @@ impl Display {
             panel.rect(0.11 + index as f32 * 0.066, 0.68, 0.053, 0.10, color);
         }
         let texture = Texture {
-            name: TEXTURE.to_owned(),
+            name: self.texture.to_owned(),
             width: WIDTH as u32,
             height: HEIGHT as u32,
             depth: 1,

@@ -95,9 +95,9 @@ pub struct Request {
     light_intensity: Option<f32>,
     /// Bright halo around headlamps and brake lights (0 to 3). Default: 0.45.
     light_bloom: Option<f32>,
-    /// Simulate this digital speed in km/h (0 to 500) on script_rt_dials_race.
+    /// Simulate this digital speed in km/h (0 to 500) on supported dashboard render targets.
     speed_kmh: Option<u16>,
-    /// Simulate this engine speed (0 to 12000 RPM) on script_rt_dials_race.
+    /// Simulate this engine speed (0 to 12000 RPM) on supported dashboard render targets.
     rpm: Option<u16>,
     /// Convert the displayed value to mph for instrument panels labeled MPH.
     #[serde(default)]
@@ -161,8 +161,10 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
     let explicit_dashboard = dashboard_view || request.speed_kmh.is_some() || request.rpm.is_some();
     let missing_dashboard = model.drawables.iter().any(|(_, drawable)| {
         drawable.shaders.iter().any(|shader| {
-            shader.base_texture().is_some_and(|texture| texture.eq_ignore_ascii_case(dashboard::TEXTURE))
-                && model.find_texture(drawable, dashboard::TEXTURE).is_none()
+            shader
+                .base_texture()
+                .filter(|texture| dashboard::target(texture).is_some())
+                .is_some_and(|texture| model.find_texture(drawable, texture).is_none())
         })
     });
     let display =
@@ -173,11 +175,10 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
                 Err(_) => None,
             },
             None if explicit_dashboard => {
-                anyhow::bail!("This model has no supported digital display (script_rt_dials_race)")
+                anyhow::bail!("This model has no supported digital dashboard render target")
             }
             None => None,
         };
-    let simulate_dashboard = display.is_some();
     let look = model.default_look();
     if let Some(option) = glass.filter(|option| option.texture.is_some()) {
         ensure!(
@@ -204,7 +205,7 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         intensity: light_intensity,
         bloom: light_bloom,
     });
-    let effects = PhotoEffects { glass, lights, dashboard: simulate_dashboard };
+    let effects = PhotoEffects { glass, lights, dashboard_texture: display.as_ref().map(|display| display.texture) };
     let materials = Materials::new(&model);
     let item = SceneItem { model: &model, look: &look, materials: &materials, transform: math::IDENTITY, skin: None };
     let mut rgba = render::render_scene_with_effects(&[item], &camera, width as usize, height as usize, effects);
@@ -231,7 +232,7 @@ pub fn take(root: &vehicle::Roots, request: Request) -> Result<CallToolResult> {
         "brake_lights": request.brake_lights,
         "light_intensity": light_intensity,
         "light_bloom": light_bloom,
-        "dashboard": simulate_dashboard.then_some(json!({"speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
+        "dashboard": display.as_ref().map(|display| json!({"texture": display.texture, "speed_kmh": speed, "displayed_speed": displayed_speed, "unit": if request.dashboard_mph { "mph" } else { "km/h" }, "rpm": rpm})),
         "texture_paths": texture_paths,
         "fallback_plate_textures": fallback_plate_textures,
         "texture_parse_errors": texture_errors,

@@ -86,6 +86,13 @@ fn dictionary_paths(roots: &Roots, model_path: &str, texture_paths: &[String]) -
     if let Some(game) = &roots.game {
         paths.extend(files::local_files(game, ".", &shared)?.into_iter().map(|path| format!("{GAME_PREFIX}{path}")));
     }
+    // Project-specific recovered maps are the last fallback, after the original dictionaries.
+    let supplements = ["openrage-shared.ytd".to_owned()];
+    paths.extend(files::siblings(&roots.mods, model_path, &supplements)?);
+    if let Some((parent, _)) = disk_path.rsplit_once('/') {
+        paths.extend(files::local_files(&roots.mods, parent, &supplements)?);
+    }
+    paths.extend(files::local_files(&roots.mods, ".", &supplements)?);
     let mut seen = HashSet::new();
     paths.retain(|path| seen.insert(path.trim_start_matches("./").to_ascii_lowercase()));
     Ok(paths)

@@ -332,13 +332,17 @@ fn finds_loose_shared_dictionaries_in_the_mod_and_game_folders() {
     fs::write(mods.path().join("Vehshare.YTD"), dictionary()).unwrap();
     fs::write(game.path().join("vehicles_race_generic.ytd"), dictionary()).unwrap();
     fs::write(game.path().join("other.ytd"), dictionary()).unwrap();
+    fs::write(addon.join("OpenRAGE-Shared.YTD"), dictionary()).unwrap();
 
     let model = "addon/dlc.rpf!/x64/vehicles.rpf!/test_hi.yft";
     let mut client = Client::with_game_root(mods.path(), Some(game.path()));
     let response = client.call("list_vehicle_components", json!({"path": model, "category": "textures"}));
     let entries = response["structuredContent"]["entries"].as_array().unwrap();
     let sources: Vec<_> = entries.iter().map(|entry| entry["source_path"].as_str().unwrap()).collect();
-    assert_eq!(sources, ["addon/test.ytd", "Vehshare.YTD", "game:vehicles_race_generic.ytd"]);
+    assert_eq!(
+        sources,
+        ["addon/test.ytd", "Vehshare.YTD", "game:vehicles_race_generic.ytd", "addon/OpenRAGE-Shared.YTD"]
+    );
     let photo = client.call("take_vehicle_photo", json!({"path": model, "view": "top", "width": 320, "height": 400}));
     assert_eq!(photo["structuredContent"]["texture_paths"], json!(sources));
     let preview = client.call(

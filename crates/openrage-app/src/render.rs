@@ -449,7 +449,7 @@ pub struct VehicleLights {
 pub struct PhotoEffects<'a> {
     pub glass: Option<GlassOpacity<'a>>,
     pub lights: Option<VehicleLights>,
-    pub dashboard: bool,
+    pub dashboard_texture: Option<&'a str>,
 }
 
 /// One model of a scene: what is shown, where it stands and its pose.
@@ -860,8 +860,9 @@ fn mesh_shade<'a>(
             matches!(name, "vehicle_lightsemissive" | "vehicle_emissive_alpha" | "vehicle_emissive_opaque")
         })
     });
-    let dashboard = effects.dashboard
-        && shader.and_then(|s| s.base_texture()).is_some_and(|name| name.eq_ignore_ascii_case("script_rt_dials_race"));
+    let dashboard = effects.dashboard_texture.is_some_and(|selected| {
+        shader.and_then(|s| s.base_texture()).is_some_and(|name| name.eq_ignore_ascii_case(selected))
+    });
     let decal = shader.and_then(|s| s.decal);
     let dirt = match decal {
         // Models are looked at from up close here. Dirt without its picture has no shape.
