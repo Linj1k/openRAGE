@@ -72,6 +72,11 @@ pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
     from_bytes_for(data, true, None)
 }
 
+/// Converts the file `name` of `game`, as it is outside an archive, to XML.
+pub fn from_file(game: rage_core::game::Game, name: &str, data: &[u8]) -> Result<Xml> {
+    from_bytes_for(data, game == rage_core::game::Game::Rdr2, Some(name))
+}
+
 /// `name` is the file's, for formats whose XML says it.
 fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if let Some(res) = resource_of(data)? {
