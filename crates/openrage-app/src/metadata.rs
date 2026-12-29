@@ -174,6 +174,11 @@ pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
     from_rpf8_named(rpf, i, None)
 }
 
+/// [`from_rpf8`] with the entry's own name, which tells the kinds of files apart that are no metadata.
+pub fn from_rpf8_entry(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
+    from_rpf8_named(rpf, i, Some(&rpf.entry_name(i)))
+}
+
 fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result<Xml> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     if entry.is_resource {
@@ -278,7 +283,9 @@ pub fn is_writable(original: &[u8]) -> bool {
     if rage_formats::psin::is_psin(original) {
         return false;
     }
-    rage_formats::pso::is_pso(original) || rage_formats::rbf::is_rbf(original) || is_xml_text(original)
+    let plain =
+        || Kind::ALL.iter().any(|k| k.is_plain() && k.to_xml(&rage_formats::forms::plain_file(original)).is_ok());
+    rage_formats::pso::is_pso(original) || rage_formats::rbf::is_rbf(original) || is_xml_text(original) || plain()
 }
 
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own

@@ -966,6 +966,11 @@ fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, S
     {
         return Some(preview);
     }
+    // Filters, cloth, expressions and the like; records and paths are drawn.
+    let form = TextForm::of(name).filter(|f| f.is_gta5() && !openrage_app::models::is_model(name));
+    if let Some(preview) = form.and_then(|f| rpf.read(id).ok().and_then(|d| f.to_xml(&d).ok())).map(metadata_lines) {
+        return Some(preview);
+    }
     if openrage_app::media::is_media(name)
         && let Ok(data) = rpf.read(id)
     {
