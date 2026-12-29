@@ -155,6 +155,7 @@ mod tests {
         assert_eq!(back_of("a.rpf/hud.GFX", "hud.swf"), Some(Back::Movie));
         assert_eq!(back_of("a.rpf/nodes1.ynd", "nodes1.ynd.XML"), Some(Back::Text(TextForm::PathsV)));
         assert_eq!(back_of("a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
+        assert_eq!(back_of("a.rpf/x.dat54.rel", "x.dat54.rel.xml"), Some(Back::Metadata));
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of("a.img/x.rrr", "Y.RRR.txt"), Some(Back::Text(TextForm::Recording)));
         assert_eq!(back_of("pc/html/x.whm", "x.whm.html"), Some(Back::Text(TextForm::WebPage)));

@@ -121,7 +121,7 @@ pub(crate) enum Command {
         /// Instead of archives, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio"])]
         animations: bool,
-        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) to XML.
+        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso, .rel) to XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations"])]
         meta: bool,
         /// Instead of archives, convert every text table (.gxt2, .nametable) to text and back,
@@ -157,7 +157,7 @@ pub(crate) enum Command {
         /// With --animations: write every GTA V .ycd anew from its XML, as it is and with every
         /// animation stored anew, and check that it reads back the same; GTA IV: every .wad.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
-        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
+        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
         /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
         /// every value of the metadata files would be written the way it is stored.
@@ -198,7 +198,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
-    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) or clip dictionary (.ycd)
+    /// Write a GTA V metadata or audio data file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) or clip dictionary (.ycd)
     /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
     /// original file describes can be used; fields left out of the XML become zero. Of a clip
     /// dictionary, the frames of animations and the timing of clips can change.

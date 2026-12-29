@@ -355,9 +355,12 @@ impl Run<'_> {
             }
             let rel = files::relative(stage, &path);
             let name = rel.rsplit('/').next().unwrap_or(&rel);
-            // The XML of models is Red Dead Redemption 2's; other games' models stay as they are.
-            let conversion =
-                self.conversions.for_file(name).filter(|c| *c != Conversion::ModelXml || self.game == Game::Rdr2);
+            // The XML of models is Red Dead Redemption 2's, that of audio data GTA V's; other games' stay as they are.
+            let conversion = self.conversions.for_file(name).filter(|c| match c {
+                Conversion::ModelXml => self.game == Game::Rdr2,
+                Conversion::Xml if crate::audiodata::is_audio_data(name) => matches!(self.game, Game::Gta5(_)),
+                _ => true,
+            });
             let mut left_out = Vec::new();
             let outcome = conversion.map(|c| {
                 let vpath = if parent.is_empty() { rel.clone() } else { format!("{parent}/{rel}") };

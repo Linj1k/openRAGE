@@ -231,6 +231,9 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
         return openrage_app::metadata::load(&dir, keys, vpath);
     }
     let data = read_file(ui, vpath)?;
+    if let Some((dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) {
+        openrage_app::audiodata::register_names(&dir, keys, vpath);
+    }
     if let Some(form) = TextForm::of(vpath).filter(|f| f.is_gta5()) {
         return form.to_xml(&data);
     }

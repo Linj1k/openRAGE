@@ -213,7 +213,10 @@ fn load_xml(ctx: &Context, path: &Path, vpath: &str) -> Result<Xml> {
     match ctx.game {
         Game::Gta6 => metadata::load(&ctx.source.game_dir, ctx.source.keys.clone(), vpath),
         Game::Rdr2 => rdr2_xml(&fs::read(path)?),
-        _ => metadata::from_bytes(&fs::read(path)?),
+        _ => {
+            crate::audiodata::register_names(&ctx.source.game_dir, ctx.source.keys.clone(), vpath);
+            metadata::from_bytes(&fs::read(path)?)
+        }
     }
 }
 

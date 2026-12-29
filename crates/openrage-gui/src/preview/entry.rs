@@ -117,7 +117,10 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
 
 /// Whether an RDR2 entry is metadata small enough to convert for the preview.
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
-    e.ext_id != 0 && openrage_app::metadata::is_metadata(&rpf.entry_name(i)) && e.size() <= 64 << 20
+    let name = rpf.entry_name(i);
+    // (The audio data of this game is laid out in another way than GTA V's.)
+    let meta = openrage_app::metadata::is_metadata(&name) && !openrage_app::audiodata::is_audio_data(&name);
+    e.ext_id != 0 && meta && e.size() <= 64 << 20
 }
 
 /// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.

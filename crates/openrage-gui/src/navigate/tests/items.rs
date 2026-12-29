@@ -72,6 +72,15 @@ fn a_cutscene_is_text_only_in_gta_four() {
 }
 
 #[test]
+fn audio_data_has_xml_only_in_gta_five() {
+    let rel = item("sounds.dat54.rel", ItemKind::File);
+    set_game_label("GTA V Enhanced");
+    assert!(is_meta_file(&rel));
+    set_game_label("RDR2");
+    assert!(!is_meta_file(&rel));
+}
+
+#[test]
 fn some_extensions_are_text_only_in_gta_four() {
     for name in ["a.tune", "a.SPS", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
         set_game_label("GTA V");
