@@ -108,6 +108,7 @@ fn other_games_and_names_that_are_taken_are_refused() {
     fs::write(game.join("x64/there.rpf"), b"x").unwrap();
     assert!(create_in_folder(&game, &game.join("x64"), "There.rpf", "New").is_err());
     let made = create_in_folder(&game, &game.join("x64"), "new.rpf", "New").unwrap();
-    assert_eq!(made.path, game.canonicalize().unwrap().join("mods/x64/new.rpf"));
+    assert_eq!(made.mods_path(), Some("x64/new.rpf"));
+    assert!(game.join("mods/x64/new.rpf").is_file());
     fs::remove_dir_all(&game).unwrap();
 }
