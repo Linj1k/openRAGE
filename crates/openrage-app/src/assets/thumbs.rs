@@ -40,8 +40,9 @@ pub fn cache_root() -> Option<PathBuf> {
 /// before. The pictures in these folders are all made on this computer, and those of an older version
 /// are made again.
 const LOOKS: [(&str, &str, &[Category]); 3] = [
-    // 2: vehicles with their signs and liveries.
-    ("gta4", "2", &[Category::Vehicles]),
+    // 2: vehicles with their signs and liveries; 3: with the extras of one vehicle, peds without a
+    // second pair of legs.
+    ("gta4", "3", &[Category::Vehicles, Category::Peds]),
     ("gta5", "1", &Category::ALL),
     ("gta6", "3", &Category::ALL),
 ];
@@ -108,7 +109,7 @@ fn shows_its_back(model: &LoadedModel, towards: [f32; 2]) -> bool {
     let (mut facing, mut whole) = (0.0, 0.0);
     for (part, d) in model.shown(&model.default_visibility()) {
         for mesh in d.meshes.iter().filter(|m| m.normals.len() == m.positions.len()) {
-            for triangle in mesh.indices.as_chunks::<3>().0 {
+            for triangle in model.triangles(part, mesh).as_chunks::<3>().0 {
                 let Some(corners) = triangle_of(&mesh.positions, triangle) else { continue };
                 let size = size_of(&corners);
                 let normal = math::transform_dir(&part.transform, mesh.normals[triangle[0] as usize]);
@@ -229,13 +230,14 @@ mod tests {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, b"webp").unwrap();
         };
-        for category in [Category::Vehicles, Category::Peds] {
+        for category in [Category::Vehicles, Category::Peds, Category::Props] {
             draw("gta4", category);
             draw("rdr2", category);
         }
         drop_outdated(&root);
         assert!(!picture("gta4", Category::Vehicles).exists());
-        assert!(picture("gta4", Category::Peds).exists());
+        assert!(!picture("gta4", Category::Peds).exists());
+        assert!(picture("gta4", Category::Props).exists());
         assert!(picture("rdr2", Category::Vehicles).exists());
         // Those made since stay.
         draw("gta4", Category::Vehicles);

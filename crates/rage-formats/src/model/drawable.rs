@@ -55,7 +55,8 @@ pub struct Mesh {
     /// empty if the mesh has none.
     pub uvs1: Vec<[f32; 2]>,
     /// GTA VI's vehicles: the third and fourth UV sets, which stickers are laid out on, and
-    /// the number of the panel for stickers a vertex is on; empty for all else.
+    /// the number of the panel for stickers a vertex is on; empty for all else, but RDR2's
+    /// third UV set, which vehicles have their livery on.
     pub uvs2: Vec<[f32; 2]>,
     pub uvs3: Vec<[f32; 2]>,
     pub panels: Vec<u8>,
@@ -85,8 +86,13 @@ pub struct Mesh {
     pub bone_hashes: Vec<u32>,
     /// GTA VI: what shades a vertex. Red: how much of the sky it sees; alpha:
     /// how much of a decal, of dirt or of the second layer shows there. RDR2:
-    /// only for land seen from afar, how much of its cliffs shows (alpha).
+    /// how much of its cliffs shows on land seen from afar, and of the dirt
+    /// or the second layer on all else (alpha).
     pub shading: Vec<[u8; 4]>,
+    /// For viewers: a colour (sRGB) for each vertex that the picture is multiplied with, as RDR2 does with
+    /// the colours of its tint palettes. The fourth number says what it colours: the base (255), the
+    /// overlay (0) or both (128). Empty where nothing is tinted; files have none.
+    pub tints: Vec<[u8; 4]>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -181,6 +187,21 @@ pub mod param {
     /// `glass_displacement`, which the shader binds as its colour (see
     /// [`super::Shader::displaces_view`]).
     pub const DISPLACEMENT: u32 = 0x6469_7370;
+    /// RDR2: the second layer of layered shaders (`lyr1DiffuseTex`, the name GTA VI has too, see
+    /// [`LAYER_1_TEX`]) and the dirt of vehicles. The game shows them only where a surface is worn or dirty,
+    /// so they are kept under this number, which is not the game's, and not drawn over the first.
+    pub const WORN_LAYER_TEX: u32 = 0x776f_726e;
+    /// RDR2 `SpecularTex2` and `lyr0MaterialBTex`: the alpha says where a tint palette colours, where
+    /// the shader has [`TRANSLUCENCY_AS_TINT_MASK`] on.
+    pub const MATERIAL_B: [u32; 2] = [0x739e_3d0d, 0x3c4a_f3d4];
+    /// RDR2, numbers: `translucencyAsTintMask`, and `lyr0Tint`, how much of a tint palette shows.
+    pub const TRANSLUCENCY_AS_TINT_MASK: u32 = 0x3819_99f3;
+    pub const LYR0_TINT: u32 = 0x52d8_a564;
+    /// RDR2 `albedoPaletteTex` of weapons: the colours of their wood, whose pictures are only shades.
+    pub const ALBEDO_PALETTE_TEX: u32 = 0xbfdc_c9b6;
+    /// The same for the second layer (`lyr1Tint`), and how softly it is mixed with the first (`blendSoftness`).
+    pub const LYR1_TINT: u32 = 0x6f07_eed1;
+    pub const BLEND_SOFTNESS: u32 = 0xcbc6_c5b3;
     /// `DirtDecalMask` (see [`super::MaskDecal::Dirt`]): three numbers, not a texture.
     pub const DIRT_DECAL_MASK: u32 = 0x3e95_fa90;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
@@ -246,7 +267,11 @@ pub mod param {
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
-    pub const NOT_BASE: [u32; 12] = [
+    pub const NOT_BASE: [u32; 16] = [
+        ALBEDO_PALETTE_TEX,
+        WORN_LAYER_TEX,
+        MATERIAL_B[0],
+        MATERIAL_B[1],
         TINT_PALETTE_TEX,
         TINT_PALETTE_SAMPLER,
         VEH_TINT_PALETTE_TEX,
@@ -368,6 +393,27 @@ pub struct Shader {
     pub tint: Option<Tint>,
     /// For viewers that change a model's shaders: which one of the file it is.
     pub origin: Option<Origin>,
+    /// RDR2: how the shader uses its tint palette.
+    pub tinting: Tinting,
+    /// RDR2: how softly the second layer is mixed with the first, in shaders whose vertices mix them.
+    pub softness: Option<f32>,
+}
+
+/// How a shader of RDR2 uses its tint palette ([`param::TINT_PALETTE_TEX`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tinting {
+    /// How much of the palette's colour shows, 0 to 1.
+    pub amount: f32,
+    /// It colours only where the alpha of [`param::MATERIAL_B`] says so.
+    pub masked: bool,
+    /// It colours the second layer too.
+    pub second: bool,
+}
+
+impl Default for Tinting {
+    fn default() -> Self {
+        Self { amount: 1.0, masked: false, second: false }
+    }
 }
 
 /// A slot of a palette and its colour.
@@ -964,6 +1010,8 @@ pub(crate) struct VertexLayout {
     pub(crate) normal: Option<(usize, Encoding)>,
     pub(crate) uv: Option<(usize, Encoding)>,
     pub(crate) uv1: Option<(usize, Encoding)>,
+    /// Only RDR2's.
+    pub(crate) uv2: Option<(usize, Encoding)>,
     pub(crate) color: Option<(usize, Encoding)>,
     /// The second vertex colour: how terrain mixes its layers (see [`mix_terrain_layers`]).
     pub(crate) color1: Option<(usize, Encoding)>,
@@ -1047,13 +1095,14 @@ fn gen9_target(layout: &mut VertexLayout, target: u8) -> &mut Option<(usize, Enc
         4 => &mut layout.weights,
         5 => &mut layout.indices,
         6 => &mut layout.uv1,
+        8 => &mut layout.uv2,
         _ => &mut layout.color1,
     }
 }
 
 /// Declaration slots and the attribute (`gen9_target`) each holds: 0 position, 4 normal, 16 blend weights,
-/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1.
-const GEN9_SLOTS: [(usize, u8); 8] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7)];
+/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1, 30 uv2.
+const GEN9_SLOTS: [(usize, u8); 9] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7), (30, 8)];
 
 fn gen9_layout(res: &Resource, decl: u64, stride: usize) -> Result<VertexLayout, ResourceError> {
     let offsets = res.bytes(decl, 52 * 4)?;
@@ -1151,6 +1200,9 @@ pub(crate) fn push_attributes(
     if let Some(t) = attr(layout.uv1) {
         mesh.uvs1.push([t[0], t[1]]);
     }
+    if let Some(t) = attr(layout.uv2) {
+        mesh.uvs2.push([t[0], t[1]]);
+    }
     if let Some(c) = attr(layout.color) {
         mesh.colors.push(c);
     }
@@ -1235,6 +1287,8 @@ fn read_vertices(res: &Resource, vb: u64, layout_gen: Gen) -> Result<(Mesh, usiz
     layout.streamed = layout_gen == Gen::Rdr2;
     if layout_gen == Gen::Rdr2 {
         fix_rdr2_normal(&mut layout);
+    } else {
+        layout.uv2 = None;
     }
     let bytes = res.bytes(data, count * stride)?;
     let pos_slot = layout.position.ok_or_else(|| bad("vertices without positions"))?;
@@ -1428,22 +1482,37 @@ fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, Res
 
 /// `N` numbers of the Enhanced shader at `s` (see [`sga_vector`]).
 fn sga_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
-    let Some(slot) = sga_number_slot(res, s, name, N as u32)? else {
+    let Some(slot) = sga_parameter(res, s, name, N as u32 * 4)? else {
         return Ok(None);
     };
     let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
     floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
 }
 
-/// The slot of the Enhanced shader at `s` that holds `name` as at least `count` numbers.
-fn sga_number_slot(res: &Resource, s: u64, name: u32, count: u32) -> Result<Option<u32>, ResourceError> {
+/// The first number of parameter `name` of the shader at `s` (see [`sga_vector`]).
+fn sga_number(res: &Resource, s: u64, name: u32) -> Option<f32> {
+    let [value] = sga_numbers(res, s, name).ok()??;
+    Some(value).filter(|v| v.is_finite())
+}
+
+/// How the shader of RDR2 at `s` uses its tint palette.
+fn read_tinting(res: &Resource, s: u64) -> Tinting {
+    Tinting {
+        amount: sga_number(res, s, param::LYR0_TINT).unwrap_or(1.0).clamp(0.0, 1.0),
+        masked: sga_number(res, s, param::TRANSLUCENCY_AS_TINT_MASK).is_some_and(|v| v > 0.5),
+        second: sga_number(res, s, param::LYR1_TINT).is_some_and(|v| v > 0.5),
+    }
+}
+
+/// The slot of the shader at `s` that holds the numbers `name`, at least `bytes` long.
+fn sga_parameter(res: &Resource, s: u64, name: u32, bytes: u32) -> Result<Option<u32>, ResourceError> {
     let infos = res.u64(s + 0x20)?;
     if infos == 0 {
         return Ok(None);
     }
     for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
         let slot = res.u32(infos + 12 + k * 8)?;
-        if slot & 3 == 3 && slot >> 20 >= count * 4 && res.u32(infos + 8 + k * 8)? == name {
+        if slot & 3 == 3 && slot >> 20 >= bytes && res.u32(infos + 8 + k * 8)? == name {
             return Ok(Some(slot));
         }
     }
@@ -1498,16 +1567,22 @@ fn read_bucket(res: &Resource, s: u64, layout_gen: Gen) -> Option<Bucket> {
 
 fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, ResourceError> {
     let (name_hash, refs) = if layout_gen.sga() { read_sga_shader(res, s)? } else { read_legacy_shader(res, s)? };
+    let rdr2 = layout_gen == Gen::Rdr2;
+    let mixed = rdr2 && mixes_layers(refs.iter().map(|(hash, _)| *hash));
+    let softness = if mixed { sga_number(res, s, param::BLEND_SOFTNESS) } else { None };
     let mut shader = Shader {
         name_hash,
         decal: read_mask_decal(res, s, name_hash, layout_gen),
         paint: read_paint(res, s, name_hash, layout_gen),
         bucket: read_bucket(res, s, layout_gen),
+        tinting: if rdr2 { read_tinting(res, s) } else { Tinting::default() },
+        softness,
         ..Default::default()
     };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
-            shader.add_sampler(hash, name);
+            let hidden = rdr2 && hides_layer(name_hash, hash, softness.is_some());
+            shader.add_sampler(if hidden { param::WORN_LAYER_TEX } else { hash }, name);
         }
     }
     let mapped = shader.specular_texture().is_some();
@@ -1687,10 +1762,14 @@ pub fn read_drawable_gen(res: &Resource, ptr: u64, layout_gen: Gen) -> Result<Dr
     if group != 0 {
         read_shader_group(res, group, layout_gen, &mut d)?;
     }
+    if layout_gen == Gen::Rdr2 {
+        mix_second_layer(&mut d);
+    }
     mix_terrain_layers(&mut d, layout_gen);
     spread_tree_cards(&mut d);
     if layout_gen == Gen::Rdr2 {
         keep_cliffs_to_the_steep(&mut d);
+        fade_dirt(&mut d);
     }
     Ok(d)
 }
@@ -1705,6 +1784,48 @@ fn keep_cliffs_to_the_steep(d: &mut Drawable) {
         if afar && mesh.uvs1.len() == mesh.positions.len() {
             let cliff = |uv: &[f32; 2]| if *uv == [0.0, 1.0] { 0 } else { 255 };
             mesh.shading = mesh.uvs1.iter().map(|uv| [255, 255, 255, cliff(uv)]).collect();
+        }
+    }
+}
+
+/// Whether the vertices of a shader with these pictures may mix its two layers: on vehicles, which have the same
+/// numbers for it, the second is the worn paint.
+fn mixes_layers(mut params: impl Iterator<Item = u32>) -> bool {
+    !params.any(|p| p == param::VEH_TINT_PALETTE_TEX)
+}
+
+/// Whether RDR2 shows a second layer only where a vehicle or weapon is worn (the others have a softness to mix it
+/// with), or the dirt of a vehicle only as it gets dirty.
+fn hides_layer(shader: u32, param: u32, mixed: bool) -> bool {
+    match param {
+        param::LAYER_1_TEX => !mixed && !crate::shaders::is_land_afar(shader),
+        param::DIFFUSE_TEX2 => shader == rage_core::hash::joaat("standard_vehicle"),
+        _ => false,
+    }
+}
+
+/// RDR2 mixes the second layer of its `…_2lyr…` shaders with the first by the red of the second vertex colour and,
+/// for the fine edge, by a control picture, which counts as half grey here. Without that colour it does not show.
+fn mix_second_layer(d: &mut Drawable) {
+    for mesh in &mut d.meshes {
+        let Some(softness) = d.shaders.get(usize::from(mesh.shader)).and_then(|s| s.softness) else { continue };
+        let edge = 1.0 / (softness * softness).max(1e-4);
+        let amount = |i: usize| {
+            let own = mesh.layer_weights.get(i).map_or(0.0, |c| c[0].clamp(0.0, 1.0));
+            let x = (own * 1.5).min(1.0);
+            (x / ((1.0 - edge) * x + edge) * 255.0).round() as u8
+        };
+        mesh.shading = (0..mesh.positions.len()).map(|i| [255, 255, 255, amount(i)]).collect();
+    }
+}
+
+/// RDR2 shows the dirt of its `standard_dirt…` shaders (`DiffuseTex2`) as much as the vertex colours' alpha says.
+fn fade_dirt(d: &mut Drawable) {
+    for mesh in &mut d.meshes {
+        let dirt = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.sampler(param::DIFFUSE_TEX2).is_some());
+        if dirt && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
+            let amount = |c: &[f32; 4]| (c[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            mesh.shading = mesh.colors.iter().map(|c| [255, 255, 255, amount(c)]).collect();
         }
     }
 }

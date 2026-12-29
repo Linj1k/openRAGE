@@ -221,7 +221,8 @@ fn mark_selected(ui: &AppWindow, row: usize, item: &Item) {
     if with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::History))) {
         ui.set_history_group(item.info.clone().into());
     }
-    ui.set_entry_selected(item.entry.is_some());
+    let in_archive = with_app(|a| a.listing.as_ref().is_some_and(|l| archive_ops::entry_vpath(l, item).is_some()));
+    ui.set_entry_selected(in_archive);
     disk_edit::show_selection(ui);
 }
 
