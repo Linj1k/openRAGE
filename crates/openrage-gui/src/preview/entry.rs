@@ -205,9 +205,9 @@ pub(super) fn gta4_text_form(
 }
 
 /// A GTA IV effect list as text, if it is one of those that are read. It is not edited in the window.
-pub(super) fn gta4_effects(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> Option<(Meta, String)> {
+pub(super) fn gta4_effects(data: &[u8]) -> Option<(Meta, String)> {
     let form = openrage_app::gta4::TextForm::Effects;
-    let (mut text, count) = form.to_text(None, &a.read(i).ok()?).ok()?;
+    let (mut text, count) = form.to_text(None, data).ok()?;
     let mut meta = vec![kv("Format", form.name()), kv("Entries", count)];
     if cut_long_text(&mut text) {
         meta.push(note("Showing the start."));
@@ -264,7 +264,7 @@ pub(super) fn gta4_file(
         return (meta, String::new());
     }
     match a.read(i) {
-        Ok(data) => (meta, preview::render(&data)),
+        Ok(data) => (meta, preview::render(openrage_app::textfile::without_filling(&e.name, &data))),
         Err(err) => (vec![kv("Error", err)], String::new()),
     }
 }

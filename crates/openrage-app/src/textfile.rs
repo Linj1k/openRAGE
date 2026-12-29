@@ -92,9 +92,45 @@ impl TextFile {
     }
 }
 
+/// The text of a file that GTA IV's image archives (`.img`) hold in whole sectors: without the zeros it is filled
+/// up with, and of a cutscene (`.cut`) without the leftovers of memory behind its last section. `data` as it is
+/// if it is no such text.
+pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
+    const SECTOR: usize = 2048;
+    const LAST: &[u8] = b"[SECTION_END]";
+    if data.is_empty() || !data.len().is_multiple_of(SECTOR) {
+        return data;
+    }
+    let mut end = data.iter().rposition(|b| *b != 0).map_or(0, |last| last + 1);
+    if crate::formats::extension(name) == "cut"
+        && let Some(section) = data.windows(LAST.len()).rposition(|w| w == LAST)
+    {
+        let rest = &data[section + LAST.len()..end];
+        end = section + LAST.len() + rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+    }
+    let text = std::str::from_utf8(&data[..end]).is_ok_and(|t| !t.is_empty() && !t.contains('\0'));
+    if text { &data[..end] } else { data }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_fills_a_sector_is_no_part_of_the_text() {
+        let sector = |text: &[u8]| {
+            let mut data = text.to_vec();
+            data.resize(2048, 0);
+            data
+        };
+        assert_eq!(without_filling("a.ide", &sector(b"objs\r\nend\r\n")), b"objs\r\nend\r\n");
+        let cut = sector(b"[SECTION_START]\r\n[SECTION_END]\r\n\xCD\xCD\xDE\x24\r\n");
+        assert_eq!(without_filling("b_5.CUT", &cut), b"[SECTION_START]\r\n[SECTION_END]\r\n");
+        // Not text, not whole sectors, or UTF-16, whose last byte may be zero: as it is.
+        for data in [sector(b"a\0b"), sector(b"\xCD\xCD"), sector(b""), b"abc\0\0".to_vec()] {
+            assert_eq!(without_filling("a.dat", &data), data);
+        }
+    }
 
     #[test]
     fn kinds_of_one_game_are_only_known_there() {

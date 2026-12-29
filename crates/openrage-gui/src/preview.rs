@@ -868,6 +868,11 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
             Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
         };
     }
+    if TextForm::of(&path.to_string_lossy()) == Some(TextForm::Effects)
+        && let Some(shown) = std::fs::read(path).ok().and_then(|d| entry::gta4_effects(&d))
+    {
+        return shown;
+    }
     let mut data = Vec::new();
     match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
         Ok(_) => (Meta::new(), preview::render(&data)),
@@ -1081,7 +1086,7 @@ pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) 
         return entry::gta4_text_form(a, i, form);
     }
     if form == Some(TextForm::Effects)
-        && let Some(shown) = entry::gta4_effects(a, i)
+        && let Some(shown) = a.read(i).ok().and_then(|d| entry::gta4_effects(&d))
     {
         return shown;
     }

@@ -102,7 +102,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | Extension | Type | Shown as | Export | Edit | Import | Support | What is missing, and why |
 |---|---|---|---|---|---|---|---|
 | `.rpf` | Archive | opens like a folder | – | its parts | – | full |  |
-| `.ytd` | Texture dictionary | textures | PNG, DDS | its parts | PNG, DDS | full |  |
+| `.ytd` | Texture dictionary | textures | PNG, DDS, openFormats | its parts | PNG, DDS, openFormats | full |  |
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
 | `.ydr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
@@ -134,7 +134,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
 | `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced. |
+| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced, and only those stored as ADPCM. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
 | `.rel` | Audio data | list of contents | – | – | – | view only | Its entries are listed with the fields that are known; they are not written. |
@@ -171,7 +171,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | Extension | Type | Shown as | Export | Edit | Import | Support | What is missing, and why |
 |---|---|---|---|---|---|---|---|
 | `.rpf` | Archive | opens like a folder | – | its parts | – | full |  |
-| `.ytd` | Texture dictionary | textures | PNG, DDS | its parts | PNG, DDS | full |  |
+| `.ytd` | Texture dictionary | textures | PNG, DDS, openFormats | its parts | PNG, DDS, openFormats | full |  |
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
 | `.ydr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
@@ -203,7 +203,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
 | `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced. |
+| `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Of streamed audio (music, radio) only the channels can be replaced, and only those stored as ADPCM. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
 | `.rel` | Audio data | list of contents | – | – | – | view only | Its entries are listed with the fields that are known; they are not written. |
