@@ -78,7 +78,7 @@ fn text_is_shown_as_text_and_the_rest_as_bytes() {
     let body = preview_of(&dir, "b.dat", vec![1, 2, 3, 0xFF]).1;
     assert!(body.starts_with("00000000  01 02 03 ff"), "{body}");
     // A resource without a view of its own: its pages.
-    let resource = preview_of(&dir, "c.yld", dictionary_file(&["one"]));
+    let resource = preview_of(&dir, "c.ypm", dictionary_file(&["one"]));
     assert!(resource.1.starts_with("00000000  ") && resource.2.is_none());
 }
 

@@ -127,6 +127,7 @@ pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rage_formats::forms::Kind as FormKind;
 
     #[test]
     fn what_fills_a_sector_is_no_part_of_the_text() {
@@ -151,8 +152,9 @@ mod tests {
         assert_eq!(TextFile::of("a.gxt2", false), Some(TextFile::Table(Kind::Gxt2)));
         assert_eq!(TextFile::of("a.txt", true), None);
         assert_eq!(TextFile::of("a.#fd", false), Some(TextFile::Gta6(Form6::Filters)));
-        // The other games have files of this extension too.
-        assert_eq!(TextFile::of("a.mrf", true), None);
+        // GTA VI has files of this extension too; without a game it is GTA V's.
+        assert_eq!(TextFile::of("a.mrf", true), Some(TextFile::Form(TextForm::Resource(FormKind::MoveNetwork))));
+        assert_eq!(TextFile::of("a.mrf", false), None);
         assert!(
             TextFile::of("a.#fd", false).unwrap().can_import() && !TextFile::of("a.#sm", false).unwrap().can_import()
         );

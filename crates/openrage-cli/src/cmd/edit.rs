@@ -692,7 +692,7 @@ pub(crate) fn cmd_import_text(
     let kind = openrage_app::textfile::TextFile::of(path, true).context(
         "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
          animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv), \
-         GTA V path nodes (.ynd) and navigation meshes (.ynv), and GTA VI height map and mask tiles (.#hdat, .#msk), \
+         GTA V path nodes (.ynd), navigation meshes (.ynv) and its other files with an XML form, and GTA VI height map and mask tiles (.#hdat, .#msk), \
          animation filters (.#fd) and joint limits (.#jd)",
     )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;

@@ -152,7 +152,7 @@ fn a_folder_offers_the_formats_of_its_game() {
         ("RDR2", Format::OpenFormats, false),
         ("RDR2", Format::Obj, true),
         ("GTA VI", Format::OpenFormats, false),
-        ("GTA VI", Format::Text, false),
+        ("GTA VI", Format::Text, true),
         ("GTA VI", Format::Swf, true),
     ] {
         crate::navigate::set_game_label(game);

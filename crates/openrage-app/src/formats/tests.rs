@@ -312,9 +312,9 @@ fn the_reason_fits_the_file() {
     };
     use Format::{Dds, Gltf, Obj, OpenFormats, Wav, Xml};
     let gta5 = Game::Gta5(Gta5Edition::Legacy);
-    let gta5_only = Some((false, "This format describes files of GTA V only"));
-    assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj], OpenFormats), gta5_only);
-    assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), gta5_only);
+    let not_here = Some((false, "This format describes files of GTA IV and GTA V only"));
+    assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), not_here);
+    assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
     assert_eq!(why(gta5, "a.ydr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
     let opened = Some((true, "Open the file and replace the picture or sound there"));
     assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
@@ -324,5 +324,5 @@ fn the_reason_fits_the_file() {
     assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
     assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");
     // The limit says that the file is not read; there is nothing to add for each format.
-    assert_eq!(of(Game::Rdr2, "a.yad").expect("a row").missing(&[]), []);
+    assert_eq!(of(Game::Rdr2, "a.ypm").expect("a row").missing(&[]), []);
 }

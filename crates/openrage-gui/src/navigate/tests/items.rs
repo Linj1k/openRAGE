@@ -73,7 +73,8 @@ fn a_cutscene_is_text_only_in_gta_four() {
 
 #[test]
 fn some_extensions_are_text_only_in_gta_four() {
-    for name in ["a.tune", "a.SPS", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
+    // (Shader presets are text in GTA V as well.)
+    for name in ["a.tune", "a.DCL", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
         set_game_label("GTA V");
         assert!(!is_text_file(&item(name, ItemKind::File)), "{name}");
         set_game_label("GTA IV");

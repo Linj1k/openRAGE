@@ -88,6 +88,7 @@ fn a_damaged_placement_file_is_reported() {
     let dir = Scratch::new("docs-open-wpl");
     dir.write("x.wpl", b"\x01\x02");
     let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
     open_editor(&ui, "x.wpl".into());
     assert!(ui.get_status().starts_with("Cannot open x.wpl: "), "{}", ui.get_status());
 }
@@ -99,6 +100,7 @@ fn a_placement_file_opens_as_text_with_its_original_bytes_kept() {
     let bytes = rage_formats::wpl::write(&wpl);
     dir.write("x.wpl", &bytes);
     let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
     open_editor(&ui, "x.wpl".into());
     let editor = crate::editor::newest().expect("an editor");
     assert!(editor.get_text().starts_with("# GTA IV placement file, version 3\n"));
