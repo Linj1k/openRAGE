@@ -10,17 +10,17 @@ fn exports(name: &str, kind: ItemKind) -> Vec<Export> {
 }
 
 #[test]
-fn texture_dictionaries_export_to_pictures_and_gta_v_ones_to_openformats() {
+fn texture_dictionaries_export_to_pictures_and_openformats() {
     assert_eq!(exports("props.ytd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
-    assert_eq!(exports("props.wtd", ItemKind::Resource), [Export::Png, Export::Dds]);
+    assert_eq!(exports("props.wtd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
 }
 
 #[test]
-fn models_export_to_gltf_and_obj_and_gta_v_ones_to_openformats() {
+fn models_export_to_gltf_obj_and_openformats() {
     for name in ["adder.ydr", "adder.yft", "peds.ydd"] {
         assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats], "{name}");
     }
-    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj]);
+    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats]);
     assert_eq!(exports("car.wbn", ItemKind::Resource), [Export::Gltf, Export::Obj]);
     assert_eq!(exports("player_zero", ItemKind::Ped), [Export::Gltf]);
 }

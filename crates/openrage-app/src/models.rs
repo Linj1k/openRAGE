@@ -497,7 +497,7 @@ fn is_component_variant(name: &str, component: &str, prefix_len: usize) -> bool 
         && ped_component_names().contains_key(&joaat(name))
 }
 
-fn ped_component_names() -> &'static HashMap<u32, String> {
+pub(crate) fn ped_component_names() -> &'static HashMap<u32, String> {
     static NAMES: OnceLock<HashMap<u32, String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut map = HashMap::new();
