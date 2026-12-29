@@ -84,6 +84,20 @@ Check it on your own game (in memory only, nothing is written):
 openrage rpf8 "<game folder>" --models --rebuild
 ```
 
+## Colours of models
+
+Many textures hold shades and masks instead of colours; the viewer computes what the game does with them.
+
+| What | From the game's files | Chosen by OpenRAGE |
+| --- | --- | --- |
+| Vehicles | paint and worn rows of each slot, liveries and their rows (`carvariations.ymt`); all variations can be chosen, the first is shown | vehicles without an entry look like the one named most alike; no dirt |
+| Props, houses, plants (`…_pal`) | the vertex says the place in the palette's row, whose colour the texture is multiplied with | the first row; the map's own row for an object is not used |
+| Second layers (`…_2lyr`) | how much each vertex shows, how soft the edge is | the control texture counts as half grey |
+| People and animals | palette and rows of each part (outfits) | a part opened on its own looks as most outfits wear it |
+| Weapons | the palette of the wood | its first row; bare metal is shown as steel |
+
+A texture that several dictionaries hold is taken from the newest patch or update.
+
 ## Texture dictionaries
 
 Details of the layout are in the module documentation of
