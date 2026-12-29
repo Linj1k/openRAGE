@@ -128,7 +128,7 @@ fn from_pso(data: &[u8], rdr2: bool) -> Result<Xml> {
 }
 
 /// Whether the data starts with `<`, after white space and a byte order mark.
-fn is_xml_text(data: &[u8]) -> bool {
+pub(crate) fn is_xml_text(data: &[u8]) -> bool {
     let start = data.iter().position(|b| !b.is_ascii_whitespace() && *b != 0xEF && *b != 0xBB && *b != 0xBF);
     start.is_some_and(|s| data[s] == b'<')
 }

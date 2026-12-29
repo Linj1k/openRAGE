@@ -81,6 +81,16 @@ fn audio_data_has_xml_only_in_gta_five() {
 }
 
 #[test]
+fn some_extensions_are_text_only_in_gta_four() {
+    for name in ["a.tune", "a.SPS", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
+        set_game_label("GTA V");
+        assert!(!is_text_file(&item(name, ItemKind::File)), "{name}");
+        set_game_label("GTA IV");
+        assert!(is_text_file(&item(name, ItemKind::File)), "{name}");
+    }
+}
+
+#[test]
 fn metadata_files_are_files_resources_and_peds_that_are_not_removed() {
     assert!(is_meta_file(&item("a.ymap", ItemKind::Resource)));
     assert!(is_meta_file(&item("a.ymt", ItemKind::Ped)));
