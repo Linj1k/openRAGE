@@ -22,6 +22,9 @@ fn a_component_far_above_the_ped_is_not_worn() {
         |hair| [component("head_000_r", 9, 0.6), component("uppr_000_u", 9, 0.0), component("hair_000_u", 9, hair)];
     assert_eq!(shown(&ped(0.8)), ["head_000_r", "uppr_000_u", "hair_000_u"]);
     assert_eq!(shown(&ped(2.4)), ["head_000_r", "uppr_000_u"]);
+    let with_shoes =
+        [component("feet_000_u", 9, 0.0), component("head_000_r", 9, 2.0), component("uppr_000_u", 9, 1.8)];
+    assert_eq!(shown(&with_shoes), ["feet_000_u", "head_000_r", "uppr_000_u"], "shoes stay on, whatever is between");
 }
 
 #[test]

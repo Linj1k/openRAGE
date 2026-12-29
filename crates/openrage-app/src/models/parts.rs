@@ -82,7 +82,7 @@ const APART: f32 = 0.5;
 
 /// Some peds keep a component they do not wear metres above their head (a moustache, a scrap of hair).
 fn hide_what_lies_apart(drawables: &[(String, Drawable)], shown: &mut [bool]) {
-    let is_body = |n: &str| ["head_", "uppr_", "lowr_"].iter().any(|c| n.starts_with(c));
+    let is_body = |n: &str| ["head_", "uppr_", "lowr_", "feet_"].iter().any(|c| n.starts_with(c));
     let boxes: Vec<Option<Box3>> = drawables.iter().map(|(_, d)| box_of(d)).collect();
     let bodies = (0..drawables.len()).filter(|i| shown[*i] && is_body(&drawables[*i].0)).filter_map(|i| boxes[i]);
     let Some(body) = bodies.reduce(joined) else { return };
