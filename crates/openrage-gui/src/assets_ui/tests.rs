@@ -315,7 +315,9 @@ fn pictures_lie_below_the_key_of_their_game() {
     for game in assets::GAMES {
         let mut v = asset("WEAPON_PISTOL", "", "pistol");
         (v.game, v.category) = (game, Category::Weapons);
-        assert_eq!(relative(&v), format!("{}/weapons/weapon_pistol.webp", game.key()));
+        // RDR2's are named by hash: the name may only get known later.
+        let name = if game == Game::Rdr2 { format!("{:08x}", v.hash()) } else { "weapon_pistol".to_owned() };
+        assert_eq!(relative(&v), format!("{}/weapons/{name}.webp", game.key()));
     }
 }
 
