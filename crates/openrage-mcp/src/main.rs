@@ -13,7 +13,10 @@ use serde::Deserialize;
 
 mod assets;
 mod files;
+mod inventory;
 mod photo;
+mod texture_preview;
+mod vehicle;
 
 #[derive(Parser)]
 #[command(about = "Read-only MCP server for local GTA V vehicle mods")]
@@ -72,6 +75,25 @@ impl VehicleServer {
         self.run(move |root| photo::take(&root, request)).await
     }
 
+    #[tool(
+        description = "List vehicle parts, bones, meshes, materials, texture dictionaries or texture references. Includes model-space positions and transforms, geometry bounds and texture sources. Read all pages using next_offset.",
+        annotations(title = "List vehicle components", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_vehicle_components(&self, Parameters(request): Parameters<inventory::Request>) -> CallToolResult {
+        self.run(move |root| inventory::list(&root, request).map(CallToolResult::structured)).await
+    }
+
+    #[tool(
+        description = "Preview one GTA V texture as PNG using its source path and name from list_vehicle_components. Accepts a YTD path or an embedded texture's model path and drawable index.",
+        annotations(title = "Preview vehicle texture", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn preview_vehicle_texture(
+        &self,
+        Parameters(request): Parameters<texture_preview::Request>,
+    ) -> CallToolResult {
+        self.run(move |root| texture_preview::preview(&root, request)).await
+    }
+
     async fn run(&self, work: impl FnOnce(Arc<Path>) -> Result<CallToolResult> + Send + 'static) -> CallToolResult {
         let Ok(permit) = self.work_slot.clone().acquire_owned().await else {
             return CallToolResult::error(vec![ContentBlock::text("The inspection worker is unavailable.")]);
@@ -92,7 +114,7 @@ impl VehicleServer {
 
 #[tool_handler(
     name = "openrage-mcp",
-    instructions = "Inspect local GTA V vehicle mods in read-only mode. Start with list_vehicle_files. Use take_vehicle_photo to show the model or inspect it visually. An add-on typically contains a DLC archive or vehicles.meta; a loose YFT/YTD pair alone does not establish whether the mod is replace or add-on."
+    instructions = "Inspect local GTA V vehicle mods in read-only mode. Start with list_vehicle_files. Use list_vehicle_components for positions, materials and textures, preview_vehicle_texture to see a texture, and take_vehicle_photo for model views. An add-on typically contains a DLC archive or vehicles.meta; a loose YFT/YTD pair alone does not establish whether the mod is replace or add-on."
 )]
 impl ServerHandler for VehicleServer {}
 

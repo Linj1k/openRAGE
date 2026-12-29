@@ -1,12 +1,8 @@
 use std::path::Path;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use openrage_app::{
-    models::LoadedModel,
-    render::{self, Camera, Materials, View},
-};
-use rage_formats::{drawable, ytd};
+use openrage_app::render::{self, Camera, Materials, View};
 use rmcp::{
     model::{CallToolResult, ContentBlock},
     schemars,
@@ -14,7 +10,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{assets, files};
+use crate::vehicle;
 
 #[derive(Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -99,15 +95,11 @@ pub fn take(root: &Path, request: Request) -> Result<CallToolResult> {
     ensure!(yaw.is_finite() && (-89.9..=89.9).contains(&pitch), "Invalid camera angles");
     ensure!((0.5..=3.0).contains(&zoom) && (20.0..=70.0).contains(&fov), "Invalid zoom or field of view");
     ensure!(shift.iter().all(|v| (-0.5..=0.5).contains(v)), "Camera shift must be between -0.5 and 0.5");
-    let (mut model, lod) = load_model(root, &request.path, request.lod)?;
-    let dictionaries = dictionaries(root, &request)?;
-    let mut texture_errors = 0;
-    for path in &dictionaries {
-        let resource = assets::resource(&files::read(root, path, assets::MAX_ASSET)?)?;
-        let dictionary = ytd::parse(&resource).with_context(|| format!("Cannot read textures from {path}"))?;
-        texture_errors += dictionary.errors.len();
-        model.add_dictionaries([(path.clone(), dictionary)]);
-    }
+    let (mut model, lod) = vehicle::load(root, &request.path, request.lod)?;
+    let dictionaries = vehicle::load_dictionaries(root, &request.path, &request.texture_paths)?;
+    let texture_errors: usize = dictionaries.iter().map(|(_, dictionary)| dictionary.errors.len()).sum();
+    let texture_paths: Vec<_> = dictionaries.iter().map(|(path, _)| path.clone()).collect();
+    model.add_dictionaries(dictionaries);
     let textures = model
         .external
         .iter()
@@ -143,42 +135,11 @@ pub fn take(root: &Path, request: Request) -> Result<CallToolResult> {
         "zoom": zoom,
         "shift_x": shift[0],
         "shift_y": shift[1],
-        "texture_paths": dictionaries,
+        "texture_paths": texture_paths,
         "texture_parse_errors": texture_errors,
     }));
     response.content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));
     Ok(response)
-}
-
-fn load_model(root: &Path, path: &str, lod: u8) -> Result<(LoadedModel, u64)> {
-    let extension = files::extension(path);
-    ensure!(matches!(extension.as_deref(), Some("yft" | "ydr")), "Photos require a .yft or .ydr model");
-    let resource = assets::resource(&files::read(root, path, assets::MAX_ASSET)?)?;
-    let name = Path::new(path).file_stem().and_then(|stem| stem.to_str()).context("Invalid model name")?;
-    let (model, selected) = drawable::with_first_lod(lod.into(), || {
-        Ok::<_, anyhow::Error>(if extension.as_deref() == Some("yft") {
-            LoadedModel::from_gta5_fragment(drawable::parse_fragment(&resource)?, name)
-        } else {
-            LoadedModel::from_drawables(vec![(name.to_owned(), drawable::parse_ydr(&resource)?)])
-        })
-    });
-    Ok((model?, selected))
-}
-
-fn dictionaries(root: &Path, request: &Request) -> Result<Vec<String>> {
-    if !request.texture_paths.is_empty() {
-        ensure!(request.texture_paths.len() <= 4, "Provide at most four texture dictionaries");
-        for path in &request.texture_paths {
-            if files::extension(path).as_deref() != Some("ytd") {
-                bail!("Texture overrides must point to .ytd files");
-            }
-        }
-        return Ok(request.texture_paths.clone());
-    }
-    let stem = Path::new(&request.path).file_stem().and_then(|stem| stem.to_str()).context("Invalid model name")?;
-    let stem = stem.to_ascii_lowercase();
-    let base = stem.strip_suffix("_hi").unwrap_or(&stem);
-    files::siblings(root, &request.path, &[format!("{base}.ytd"), format!("{base}+hi.ytd"), "vehshare.ytd".to_owned()])
 }
 
 fn frame(lo: [f32; 3], hi: [f32; 3], view: View, fov: f32, size: [f32; 2], shift: [f32; 2]) -> Camera {

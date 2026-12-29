@@ -4278,6 +4278,7 @@ dependencies = [
  "base64",
  "clap",
  "flate2",
+ "image",
  "openrage-app",
  "png",
  "rage-formats",

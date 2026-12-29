@@ -83,11 +83,15 @@ impl Drop for Client {
 }
 
 fn fragment() -> Vec<u8> {
-    let mut system = vec![0; 0x730];
+    let mut system = vec![0; 0x750];
     // An Enhanced YFT with a single triangle in the drawable's medium LOD.
     let pointers = [
         (0x30, 0x200),
         (0x58, 0x280),
+        (0x218, 0x600),
+        (0x620, 0x670),
+        (0x6a8, 0x720),
+        (0x6f8, 0x730),
         (0x258, 0x290),
         (0x290, 0x2a0),
         (0x2a0, 0x2b0),
@@ -115,6 +119,25 @@ fn fragment() -> Vec<u8> {
         target.copy_from_slice(&component.to_le_bytes());
     }
     system[0x590..0x596].copy_from_slice(&[0, 0, 1, 0, 2, 0]);
+    // The chassis has a child wheel. The child's model position includes both translations.
+    system[0x65e] = 2;
+    system[0x6a2..0x6a4].copy_from_slice(&(-1i16).to_le_bytes());
+    system[0x720..0x728].copy_from_slice(b"chassis\0");
+    system[0x730..0x739].copy_from_slice(b"wheel_lf\0");
+    for (offset, value) in [
+        (0x67c, 1.0_f32),
+        (0x680, 2.0),
+        (0x690, 1.0),
+        (0x694, 1.0),
+        (0x698, 1.0),
+        (0x6cc, 1.0),
+        (0x6d4, 3.0),
+        (0x6e0, 1.0),
+        (0x6e4, 1.0),
+        (0x6e8, 1.0),
+    ] {
+        system[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
     let mut builder = Builder::new();
     builder.add(Segment::System, system);
     builder.build(VERSION_YFT_ENHANCED).unwrap()
@@ -162,7 +185,7 @@ fn lists_and_inspects_replace_and_addon_assets_over_stdio() {
 
     let mut client = Client::start(mods.path());
     let tools = client.request("tools/list", json!({}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 5);
 
     let result = client.call("list_vehicle_files", json!({"path": "."}));
     assert_eq!(result["structuredContent"]["entries"][0]["kind"], "archive");
@@ -228,4 +251,49 @@ fn image_bounds(photo: &Value) -> (u32, u32, u32, u32) {
     let info = decoder.next_frame(&mut rgba).unwrap();
     assert_eq!((info.width, info.height), (320, 400));
     openrage_app::assets::thumbs::opaque_bounds(&rgba, info.width, info.height).unwrap()
+}
+
+#[test]
+fn inventories_model_space_positions_and_previews_a_dictionary_texture() {
+    let mods = tempfile::tempdir().unwrap();
+    fs::write(mods.path().join("test.yft"), fragment()).unwrap();
+    fs::write(mods.path().join("test.ytd"), dictionary()).unwrap();
+    let mut client = Client::start(mods.path());
+    let first = client.call(
+        "list_vehicle_components",
+        json!({
+            "path": "test.yft", "category": "bones", "limit": 1,
+        }),
+    );
+    assert_eq!(first["structuredContent"]["total"], 2);
+    assert_eq!(first["structuredContent"]["next_offset"], 1);
+    let wheel = client.call(
+        "list_vehicle_components",
+        json!({
+            "path": "test.yft", "category": "bones", "limit": 1, "offset": 1,
+        }),
+    );
+    let wheel = &wheel["structuredContent"]["entries"][0];
+    assert_eq!(wheel["name"], "wheel_lf");
+    assert_eq!(wheel["local_position"], json!([0.0, 3.0, 0.0]));
+    assert_eq!(wheel["position"], json!([2.0, 3.0, 0.0]));
+    let meshes = client.call(
+        "list_vehicle_components",
+        json!({
+            "path": "test.yft", "category": "meshes",
+        }),
+    );
+    assert_eq!(meshes["structuredContent"]["entries"][0]["drawable_space_bounds"]["max"], json!([1.0, 1.0, 0.0]));
+    let textures = client.call(
+        "list_vehicle_components",
+        json!({
+            "path": "test.yft", "category": "textures", "name_contains": "DIFFUSE",
+        }),
+    );
+    assert_eq!(textures["structuredContent"]["total"], 1);
+    assert_eq!(textures["structuredContent"]["entries"][0]["source_path"], "test.ytd");
+    let preview = client.call("preview_vehicle_texture", json!({"path": "test.ytd", "name": "TEST_DIFFUSE"}));
+    assert_eq!(preview["structuredContent"]["preview_width"], 4);
+    let png = preview["content"].as_array().unwrap().iter().find(|block| block["type"] == "image").unwrap();
+    assert!(STANDARD.decode(png["data"].as_str().unwrap()).unwrap().starts_with(b"\x89PNG"));
 }

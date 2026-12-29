@@ -26,12 +26,31 @@ For other MCP clients, configure a stdio server with the absolute path to the ex
 | `list_vehicle_files` | `path`, optional `offset` | One directory of files and subdirectories. Start with `.`. Pass `next_offset` as `offset` to read the next page. |
 | `inspect_vehicle_asset` | `path`, optional `lod` (0-3) | JSON describing a model, texture dictionary or XML metadata. |
 | `take_vehicle_photo` | `path`, optional camera and image settings | PNG image and the camera settings used. |
+| `list_vehicle_components` | `path`, `category`, optional `name_contains`, `offset`, `limit`, `lod`, `texture_paths` | Paginated inventory of parts, positions, geometry, materials and textures. |
+| `preview_vehicle_texture` | `path`, `name`, optional `drawable_index`, `mip` | PNG of an individual texture, with its source and original dimensions. |
 
 Use the paths returned by the listing tool. For a replace mod, list its folder and inspect files such as `replace/car.yft`, `replace/car_hi.yft`, and `replace/car.ytd`. For an add-on, list `addon/dlc.rpf` and follow directories and nested archives. For example, an inner file might have the path `addon/dlc.rpf!/x64/vehicles.rpf!/car.yft`. Inspect the add-on's `vehicles.meta` to find entries such as `modelName`, `txdName`, and `handlingId`.
 
 The model report includes mesh, vertex and triangle counts, bounds, shader hashes and texture references, embedded textures, bones, and readable fragment children. LOD 0 is the most detailed. If the requested LOD is unavailable, the parser uses an available level and reports the level selected for the main drawable. Fragment children can use different levels. The texture report includes dimensions, pixel formats, mip counts and parser errors. Detail arrays show up to 64 entries and each shader shows up to 16 texture references.
 
 You can ask the client to compare the base model and the `_hi.yft` variant, or compare the material's texture references with the texture names found in the supplied dictionaries. References may also resolve against shared game dictionaries. A loose YFT/YTD pair can be used in either kind of mod. A DLC manifest or vehicle registration metadata gives the client more evidence about how the mod is installed.
+
+## Vehicle inventory and texture previews
+
+Use `list_vehicle_components` with a model path and one of these categories.
+
+| Category | Returned data |
+| --- | --- |
+| `parts` | Placed components such as the body and wheels, positions, bounding boxes, attached bones and visibility. |
+| `bones` | Bone names, tags, parent indices, local transforms and model-space positions. |
+| `meshes` | Drawable and mesh indices, triangle and vertex counts, drawable-space bounds, UV presence and shader indices. |
+| `materials` | Shaders by drawable, shader names and labels, texture maps and sampler references. Rows can share a material index across drawables. |
+| `textures` | Textures found in the model and in its loaded YTD dictionaries, with dimensions, pixel formats, mip counts and source paths. This category also accepts a YTD path directly. |
+| `texture_references` | Unique names used by visible shaders and the sources OpenRAGE could resolve from the mod. Other references may use shared game textures outside the configured directory. |
+
+Positions use model coordinates `[x, y, z]` in the rest pose, with +Y forward and +Z up. A bone's `local_position` is relative to its parent. The 4×4 transforms are column-major. Mesh bounds are in drawable space. The same drawable may be placed several times, for example on four wheels.
+
+Use `name_contains` for a case-insensitive filter, such as `wheel_` in the bones. Pass `next_offset` as `offset` to continue. For a texture preview, pass the row's `source_path` as `path` and its `name`; include `drawable_index` when the texture is embedded in the model. The PNG shows the first slice of the selected mip level.
 
 ## Vehicle photos
 
