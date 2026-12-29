@@ -5,6 +5,7 @@
 //! interactive previews of game models (tens of thousands of triangles).
 
 use rage_formats::drawable::{MaskDecal, param};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
@@ -350,14 +351,23 @@ fn norm(a: V3) -> V3 {
 /// Model-space bounds of the shown parts, `None` if there is nothing to show.
 pub fn bounds(model: &LoadedModel, visible: &[bool]) -> Option<([f32; 3], [f32; 3])> {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    let mut add = |part: &crate::models::Part, p: [f32; 3]| {
+        let p = math::transform_point(&part.transform, p);
+        for i in 0..3 {
+            if p[i].is_finite() {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+    };
     for (part, d) in model.shown(visible) {
-        for p in d.meshes.iter().flat_map(|m| &m.positions) {
-            let p = math::transform_point(&part.transform, *p);
-            for i in 0..3 {
-                if p[i].is_finite() {
-                    lo[i] = lo[i].min(p[i]);
-                    hi[i] = hi[i].max(p[i]);
-                }
+        for mesh in &d.meshes {
+            // Of an extra only its own corners: its drawable is the whole body.
+            if model.is_extra(part) {
+                let corners = model.triangles(part, mesh);
+                corners.iter().filter_map(|&i| mesh.positions.get(i as usize)).for_each(|p| add(part, *p));
+            } else {
+                mesh.positions.iter().for_each(|p| add(part, *p));
             }
         }
     }
@@ -732,7 +742,7 @@ fn mesh_shade<'a>(
 pub struct PosedMesh<'a> {
     pub positions: Vec<[f32; 3]>,
     /// Triangle corners, indices into `positions`.
-    pub indices: &'a [u32],
+    pub indices: Cow<'a, [u32]>,
 }
 
 /// The meshes of the shown parts and visible materials with their vertices in the scene, for drawing edges
@@ -743,8 +753,20 @@ pub fn posed_meshes<'a>(model: &'a LoadedModel, look: &'a Look, skin: Option<&[m
     for (part, d) in model.shown(&look.parts) {
         for mesh in d.meshes.iter().filter(|m| model.tint(look, part.drawable, m.shader).is_some()) {
             let deform = Deform { part, mesh, placement: &placement, skin };
-            let positions = mesh.positions.iter().enumerate().map(|(i, p)| deform.vertex(i, *p, false)).collect();
-            out.push(PosedMesh { positions, indices: &mesh.indices });
+            let vertex = |i: usize, p: &[f32; 3]| deform.vertex(i, *p, false);
+            match model.triangles(part, mesh) {
+                Cow::Borrowed(all) => {
+                    let positions = mesh.positions.iter().enumerate().map(|(i, p)| vertex(i, p)).collect();
+                    out.push(PosedMesh { positions, indices: Cow::Borrowed(all) });
+                }
+                // A piece of the mesh: its own corners alone.
+                Cow::Owned(own) => {
+                    let corners = own.iter().filter_map(|&i| Some(vertex(i as usize, mesh.positions.get(i as usize)?)));
+                    let positions: Vec<_> = corners.collect();
+                    let indices = Cow::Owned((0..positions.len() as u32).collect());
+                    out.push(PosedMesh { positions, indices });
+                }
+            }
         }
     }
     out
@@ -766,7 +788,7 @@ pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: 
         for (part, d) in item.model.shown(&item.look.parts) {
             for mesh in &d.meshes {
                 let Some(shade) = mesh_shade(item, part, mesh, &cam) else { continue };
-                for tri in mesh.indices.as_chunks::<3>().0 {
+                for tri in item.model.triangles(part, mesh).as_chunks::<3>().0 {
                     if let Some(tri) = shade.setup(tri, near, (target.w, target.h)) {
                         shade.draw_triangle(&tri, &mut target, forward);
                     }
